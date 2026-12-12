@@ -2,6 +2,10 @@
 
 A browser-using account manager for Agent Stack 48, Specialized AI Agents track. Give the desk a request, inspect the evidence for one client, and walk an onboarding task through registration, confirmation, delivery, and follow-up.
 
+[Try the interactive demo](https://rafalw3bcraft.github.io/account-desk/) · No login or keys. Pick Acme Studio, build the suggested plan and follow the approval prompts. Edit and save a message, recover the Slack interruption and choose a time. Expand the recipient inbox and activity log to verify delivery. Use Reset demo to start again.
+
+The GitHub Pages edition in `docs/` runs the same classifier and transition engine as the server with a simplified form and per-tab storage. It has no live connections. Copy `src/agent.mjs` to `docs/agent.js` after changing the engine. A test checks byte equality. The server edition below adds a portal iframe, SQLite persistence and optional provider adapters.
+
 ## Run
 
 Requires Node.js 22.13 or later with built-in SQLite. The demo uses no npm dependencies or API keys.
@@ -57,4 +61,4 @@ Each local connection exposes a fixed destination. The Connections screen previe
 
 The tests cover verification expiry, returning sign-in, draft revision checks, duplicate sends, partial failure recovery, user and client isolation, calendar conflicts and provider contracts. The repeatable live browser journey uses the demo fixtures. Automated tests with a stubbed adapter do not establish provider authorization or delivery.
 
-For the next iteration, validate the hosted connectors using dedicated test accounts, collect independent usability feedback, expand client membership and onboarding settings, and support provider-side reconciliation. Before a public submission, share the GitHub source and a judge-accessible demo, record the workflow, and explicitly label demo data in the presentation.
+For the next iteration, validate the hosted connectors using dedicated test accounts, collect independent usability feedback, expand client membership and onboarding settings, and support provider-side reconciliation.
