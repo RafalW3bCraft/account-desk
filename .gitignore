@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.sites-checkout/
+.sites-runtime/
+.local/
+__pycache__/
+.env
+*.sqlite*
+*.log
+test-results/

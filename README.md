@@ -1,2 +1,60 @@
-# account-desk
-Browser-based client onboarding agent for Agent Stack 48. Verify portal access, review follow-up email, and schedule the next step.
+# Account Desk
+
+A browser-using account manager for Agent Stack 48, Specialized AI Agents track. Give the desk a request, inspect the evidence for one client, and walk an onboarding task through registration, confirmation, delivery, and follow-up.
+
+## Run
+
+Requires Node.js 22.13 or later with built-in SQLite. The demo uses no npm dependencies or API keys.
+
+```sh
+npm start
+```
+
+Open http://127.0.0.1:5173. Run `npm test` for the automated suite and `npm run build` to produce the hosted Worker bundle. The local server stores demo state in `.local/desk.sqlite`. A separate browser profile receives its own workspace. Local identity is for loopback development. The hosted Worker uses the platform's authenticated visitor ID and D1.
+
+## Try the onboarding run
+
+1. Select Acme Studio, keep the suggested request, and press **Build plan**. The offline text classifier also accepts requests for a call brief or a calendar follow-up.
+2. Authorize the browser registration on the included portal. Open the verification message in the demo mailbox. Verify the account, save the profile and prepare a draft.
+3. Review the recipient and message. Change the text, try to approve it before saving, then save the revision and approve delivery. Inspect the delivered email in the demo inbox.
+4. Sync team records. The demo deliberately interrupts the first Slack update. Retry Slack and inspect Activity. There should be exactly one delivery receipt.
+5. Book a follow-up. Switch to Northline to check that its mailbox and portal are separate. A second browser profile also gets separate records.
+6. Use the portal's **Sign out** button followed by **Send sign-in link** to test returning-user sign-in. Confirm the sign-in email in Mailbox. The original account reference persists.
+
+## Which integrations are real?
+
+| Surface | How it works |
+|---|---|
+| Browser | The agent submits an HTML form in the project-owned portal iframe. Registration, verification, passwordless sign-in, and profile changes persist in the database. It supports this portal's forms. |
+| Demo mailbox and calendar | Fully local delivery to a fictional recipient and a UTC working-hours calendar with cross-client conflict checks. |
+| Demo evidence and team records | Seeded client notes, GitHub issue and Slack update. Simulated writes generate individual receipts and exercise partial failure recovery. |
+| Hosted Gmail | With visitor consent, search up to three demo-subject messages, create a draft addressed to self, or explicitly send the reviewed content to self. Each provider write is recorded separately. |
+| Hosted GitHub | Read a selected issue by repository and number. |
+| Hosted Google Calendar | Check the chosen interval in the user's primary calendar and create a private 30-minute event without guests after an explicit click. |
+| Optional local Slack, Notion, ElevenLabs | Read recent channel messages or page paragraphs, post a reviewed briefing, append a paragraph, or generate one spoken briefing using credentials configured on your computer. |
+
+### Optional local connections
+
+Use a dedicated test workspace. Set `DESK_LOCAL_INTEGRATIONS=1` when starting the loopback server and set only the environment variables for the integrations you need. These credentials are read by the server. Never add them to git.
+
+| Integration | Environment |
+|---|---|
+| Slack | `SLACK_BOT_TOKEN` and `DESK_ACME_SLACK_CHANNEL` or `DESK_NORTH_SLACK_CHANNEL` |
+| Notion | `NOTION_TOKEN` and `DESK_ACME_NOTION_PAGE` or `DESK_NORTH_NOTION_PAGE` |
+| ElevenLabs | `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` |
+
+Each local connection exposes a fixed destination. The Connections screen previews the exact briefing and target. Voice generation uses the developer's ElevenLabs credits. The demo path requires none of these settings. For hosted Gmail, GitHub and Calendar, use the deployed site's visitor connections. Local adapters are for a single developer on their own computer.
+
+## Architecture
+
+- `src/agent.mjs` contains the small multinomial Naive Bayes intent classifier, allowed workflow transitions, fixture evidence, and UTC slot calculation. Draft generation uses templates grounded in the selected client's facts.
+- `src/server.mjs` serves the HTTP API. All state is keyed by visitor and client. Version checks detect stale edits. A unique calendar index prevents a user booking the same demo slot twice.
+- `web/` contains the task room, account switcher, separate portal form, mailbox, connections, and activity receipts. The same-origin browser agent acts only on the included portal. A general third-party browser worker is a future milestone.
+- `drizzle/` contains ordered SQL migrations. `scripts/dev.mjs` adapts Node SQLite to the Worker storage interface.
+- Live connector calls go through explicit server-side action handlers. An operation ledger claims each write before calling the provider. An uncertain write stays pending reconciliation. Check the provider before retrying. Portal email and web content cannot alter connector destinations.
+
+## Verification and next milestones
+
+The tests cover verification expiry, returning sign-in, draft revision checks, duplicate sends, partial failure recovery, user and client isolation, calendar conflicts and provider contracts. The repeatable live browser journey uses the demo fixtures. Automated tests with a stubbed adapter do not establish provider authorization or delivery.
+
+For the next iteration, validate the hosted connectors using dedicated test accounts, collect independent usability feedback, expand client membership and onboarding settings, and support provider-side reconciliation. Before a public submission, share the GitHub source and a judge-accessible demo, record the workflow, and explicitly label demo data in the presentation.
