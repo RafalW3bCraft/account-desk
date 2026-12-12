@@ -233,9 +233,31 @@ function mailbox() {
     "</div>"
   );
 }
+function providerStatus() {
+  const counts = desk.providerStatus;
+  if (!counts || !(counts.complete + counts.unknown + counts.pending)) return "";
+  const open = counts.pending + counts.unknown;
+  const help = open
+    ? "Check the destination before repeating an update. Account Desk blocks automatic replay when the result is uncertain."
+    : "All recorded writes have receipts.";
+  return (
+    '<div class="card"><h2>Connected account writes</h2><p>' +
+    E(counts.complete) +
+    " confirmed · " +
+    E(counts.pending) +
+    " pending · " +
+    E(counts.unknown) +
+    ' unconfirmed</p><p class="hint">' +
+    help +
+    "</p>" +
+    btn("Refresh activity", "refresh-log") +
+    "</div>"
+  );
+}
 function activity() {
   const s = desk.state;
   return (
+    providerStatus() +
     '<div class="cols"><div class="card"><h2>Run history</h2>' +
     s.activity
       .map(
@@ -368,6 +390,10 @@ async function run(action, extra = {}) {
       render();
       return;
     }
+    if (action === "refresh-log") {
+      await refresh();
+      return;
+    }
     if (action === "browser") {
       const frame = $("iframe");
       const form = frame?.contentDocument?.querySelector("form");
@@ -480,7 +506,15 @@ document.addEventListener("click", async (e) => {
     if (!mayLeave()) return;
     view = b.dataset.view;
     feedback("");
-    render();
+    if (view === "log") {
+      locked = true;
+      $("#page").textContent = "Checking receipts…";
+      try {
+        await refresh();
+      } finally {
+        locked = false;
+      }
+    } else render();
   } else if (b.dataset.act) await run(b.dataset.act);
 });
 document.addEventListener("submit", (e) => {
