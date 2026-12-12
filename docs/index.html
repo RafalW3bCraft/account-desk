@@ -1,29 +1,62 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self';connect-src 'none';form-action 'none';base-uri 'none';object-src 'none'">
-<title>Account Desk · Interactive demo</title>
-<link rel="stylesheet" href="desk.css">
-<script type="module" src="desk.js"></script>
-</head>
-<body>
-<header><div class="wrap bar">
-<svg viewBox="0 0 36 36" width="34" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#c9f98e"/><path d="M8 9h12v5H8zm0 8h7v10H8zm10 0h10v10H18zm5-8h5v5h-5z" fill="#153630"/></svg>
-<b>Account Desk</b><span class="pill">Interactive demo</span>
-<a href="https://github.com/RafalW3bCraft/account-desk" target="_blank" rel="noopener">GitHub ↗</a>
-<button class="reset" id="reset">Reset demo</button></div></header>
-<main class="wrap">
-<div class="top"><div><small>Account workspace</small><h1 id="name">Client onboarding</h1></div>
-<label>Client <select id="client"><option value="acme">Acme Studio</option><option value="north">Northline</option></select></label></div>
-<div id="status" role="alert"></div>
-<div class="layout">
-<div><div id="progress"></div>
-<section id="task" aria-live="polite">Loading your workspace…</section>
-<div id="history"></div></div>
-<aside><div id="facts"></div><div id="proof"></div></aside>
-</div>
-<footer>Fictional clients · Changes stay in this tab. No external accounts, emails or calendar events are created.</footer>
-</main>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self';connect-src 'none';form-action 'none';base-uri 'none';object-src 'none'"
+    />
+    <title>Account Desk · Interactive demo</title>
+    <link rel="stylesheet" href="desk.css" />
+    <script type="module" src="desk.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <svg viewBox="0 0 36 36" width="34" aria-hidden="true">
+          <rect width="36" height="36" rx="9" fill="#c9f98e" />
+          <path d="M8 9h12v5H8zm0 8h7v10H8zm10 0h10v10H18zm5-8h5v5h-5z" fill="#153630" />
+        </svg>
+        <b>Account Desk</b><span class="pill">Interactive demo</span>
+        <a href="https://github.com/RafalW3bCraft/account-desk" target="_blank" rel="noopener">GitHub</a>
+        <button class="reset" id="reset">Reset demo</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <noscript
+        >This interactive demo needs JavaScript enabled. The GitHub link above includes setup
+        instructions.</noscript
+      >
+      <div class="top">
+        <div>
+          <small>Account workspace</small>
+          <h1 id="name">Client onboarding</h1>
+        </div>
+        <label
+          >Client
+          <select id="client">
+            <option value="acme">Acme Studio</option>
+            <option value="north">Northline</option>
+          </select></label
+        >
+      </div>
+      <div id="status" role="alert" tabindex="-1"></div>
+      <div class="layout">
+        <div>
+          <div id="progress"></div>
+          <section id="task" aria-live="polite">Loading your workspace…</section>
+          <div id="history"></div>
+        </div>
+        <aside>
+          <div id="facts"></div>
+          <div id="proof"></div>
+        </aside>
+      </div>
+      <footer>
+        Fictional clients · Changes stay in this tab. Use sample information only. No external accounts,
+        emails or calendar events are created.
+      </footer>
+    </main>
+  </body>
+</html>
