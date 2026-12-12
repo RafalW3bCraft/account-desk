@@ -6,6 +6,8 @@ A browser-using account manager for Agent Stack 48, Specialized AI Agents track.
 
 The GitHub Pages edition in `docs/` runs the same classifier and transition engine as the server with a simplified form and per-tab storage. It has no live connections. Copy `src/agent.mjs` to `docs/agent.js` after changing the engine. A test checks byte equality. The server edition below adds a portal iframe, SQLite persistence and optional provider adapters.
 
+Read the [release plan and judge walkthrough](ROADMAP.md). The public demo now prioritizes interrupted handoffs. Use the time-zone selector to review an appointment in device time. The handoff panel exports a text summary and a private calendar file without guests. Files stay on your device until you share or import them.
+
 ## Run
 
 Requires Node.js 22.13 or later with built-in SQLite. The demo uses no npm dependencies or API keys.
@@ -69,7 +71,7 @@ The Pages demo uses synthetic data and runs in the current tab. Enter sample tex
 
 - **Local development.** Use the default loopback address. The local server issues an eight-hour, HttpOnly, SameSite=Strict session on the homepage. It ignores caller-supplied user IDs. A session timeout starts a new workspace on reload. Existing anonymous cookies from older versions do not carry over. Session expiry does not erase underlying records. Keep the local database private.
 - **Hosted identity.** Deploy behind an authenticated gateway that strips untrusted identity headers and sets the authenticated visitor ID itself. Never expose the Worker directly to untrusted traffic. Confirm the gateway behavior before connecting live data.
-- **Write controls.** The backend checks the client, current revision and specific approval. Slack, Notion and voice approvals include the current mapped destination. Gmail is limited to a self-test. A missing receipt blocks automated replay. Reconcile unknown writes with the provider before taking further action.
+- **Write controls.** The backend checks the client, current revision and specific approval. Slack, Notion and voice approvals include the current mapped destination. Gmail is limited to a self-test. Activity displays counts for pending, unconfirmed and confirmed writes. A missing receipt blocks automated replay. The live endpoint accepts up to 20 requests per authenticated owner per UTC minute across both clients. This application limit supplements gateway controls. Apply all ordered migrations in `drizzle/` before deploying the Worker. Reconcile unknown writes with the provider before taking further action.
 - **Data handling.** The activity view keeps the 200 most recent entries per client, with separate receipts. Drafts, demo messages and provider results can remain in SQLite or D1. Use test data, restrict database access and keep secrets in runtime configuration.
 
 ### Release checks still needed
