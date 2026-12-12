@@ -35,17 +35,54 @@ async function live(binding, connector, action, args) {
     }
   fail("The provider returned an unreadable receipt.", 502);
 }
-async function operation(db, owner, client, kind, call) {
+async function allowProviderRequest(db, owner) {
+  const windowStart = Math.floor(Date.now() / 60000);
+  const result = await db
+    .prepare(
+      `
+    INSERT INTO provider_limits(owner,window_start,calls) VALUES(?,?,1)
+    ON CONFLICT(owner) DO UPDATE SET
+      calls=CASE WHEN provider_limits.window_start<excluded.window_start THEN 1 ELSE provider_limits.calls+1 END,
+      window_start=excluded.window_start
+    WHERE provider_limits.window_start<excluded.window_start
+       OR (provider_limits.window_start=excluded.window_start AND provider_limits.calls<20)
+  `,
+    )
+    .bind(owner, windowStart)
+    .run();
+  if (!result.meta.changes)
+    fail("Connection request limit reached. Wait one minute before trying again.", 429);
+}
+
+// Return status counts only. Never expose provider payloads in the activity feed.
+async function operationStatus(db, owner, client) {
+  const rows = await db
+    .prepare("SELECT status, COUNT(*) AS total FROM operations WHERE owner=? AND client=? GROUP BY status")
+    .bind(owner, client)
+    .all();
+  const counts = { pending: 0, unknown: 0, complete: 0 };
+  for (const row of rows.results) if (Object.hasOwn(counts, row.status)) counts[row.status] = row.total;
+  return counts;
+}
+
+async function operation(db, owner, client, revision, kind, call) {
   const args = [owner, client, kind];
   const claim = await db
-    .prepare("INSERT OR IGNORE INTO operations VALUES(?,?,?,'pending',NULL)")
-    .bind(...args)
+    // Recheck the revision in the same statement as the write claim. The
+    // calendar availability request may have yielded to a newer review.
+    .prepare(
+      `INSERT OR IGNORE INTO operations(owner,client,operation,status,receipt)
+       SELECT owner,client,?,'pending',NULL FROM desks
+       WHERE owner=? AND client=? AND revision=?`,
+    )
+    .bind(kind, owner, client, revision)
     .run();
   if (!claim.meta.changes) {
     const prior = await db
       .prepare("SELECT status,receipt FROM operations WHERE owner=? AND client=? AND operation=?")
       .bind(...args)
       .first();
+    if (!prior) fail("The workspace changed. Refresh and review.");
     if (prior.status === "complete") return JSON.parse(prior.receipt);
     fail("Previous attempt needs reconciliation. Check the provider before repeating.");
   }
@@ -77,11 +114,27 @@ async function liveAction(env, ctx, owner, client, s, action, d) {
       provider === "slack" ? mapping.channel : provider === "notion" ? mapping.page : mapping.voiceId;
     if (!destination || d.destination !== destination)
       fail("The destination changed. Reload and review the connection.");
-    return operation(env.DB, owner, client, JSON.stringify([action, s.reference, destination]), async () => {
-      const result = await env.extras.invoke(client, action, text);
-      if (!result.id) fail("Provider receipt missing. Check the destination.", 502);
-      return result;
-    });
+    // Old deployments keyed local writes without a destination. Do not replay
+    // them when upgrading, even if a channel or page has since changed.
+    const previous = await env.DB.prepare(
+      "SELECT status FROM operations WHERE owner=? AND client=? AND operation=?",
+    )
+      .bind(owner, client, action + "-" + (s.reference || "pending"))
+      .first();
+    if (previous)
+      fail("An earlier version already attempted this update. Check the provider before proceeding.");
+    return operation(
+      env.DB,
+      owner,
+      client,
+      d.revision,
+      JSON.stringify([action, s.reference, destination]),
+      async () => {
+        const result = await env.extras.invoke(client, action, text);
+        if (!result.id) fail("Provider receipt missing. Check the destination.", 502);
+        return result;
+      },
+    );
   }
   if (action === "calendar-live") {
     if (!s.booking || s.booking !== d.slot || Date.parse(s.booking) < Date.now() || d.approved !== true)
@@ -103,7 +156,7 @@ async function liveAction(env, ctx, owner, client, s, action, d) {
     });
     if (!Array.isArray(free.events)) fail("Calendar availability could not be verified.", 502);
     if (free.events.length) fail("This time is occupied on your Google Calendar.");
-    return operation(env.DB, owner, client, "calendar-" + s.booking, async () => {
+    return operation(env.DB, owner, client, d.revision, "calendar-" + s.booking, async () => {
       const event = await live(binding, calendar, "create_event", {
         calendar_id: "primary",
         attendees: [],
@@ -156,7 +209,7 @@ async function liveAction(env, ctx, owner, client, s, action, d) {
   if (!s.draft || d.v !== s.draft.v || d.approved !== true) fail("Review and approve the current version.");
   const subject = "Account Desk demo · " + s.draft.subject;
   const key = action + "-" + s.reference + "-" + s.draft.v;
-  return operation(env.DB, owner, client, key, async () => {
+  return operation(env.DB, owner, client, d.revision, key, async () => {
     const args = { to: "me", subject, payload: { mime_type: "text/plain", body: { content: s.draft.body } } };
     const result = await live(binding, gmail, action === "live-send" ? "send_email" : "create_draft", args);
     const id = result.id || result.draft_id || result.message?.id;
@@ -251,6 +304,7 @@ export default {
       if (req.method === "GET" && path === "/api/state")
         return json({
           state: s,
+          providerStatus: await operationStatus(db, owner, client),
           revision: row.revision,
           client: clients[client],
           sources: sources(clients[client]),
@@ -260,7 +314,10 @@ export default {
           hosted: Boolean(ctx?.props?.CONNECTORS),
         });
       if (d.revision !== row.revision) fail("The workspace changed. Refresh and review.");
-      if (path === "/api/live") return json(await liveAction(env, ctx, owner, client, s, d.action, d));
+      if (path === "/api/live") {
+        await allowProviderRequest(db, owner);
+        return json(await liveAction(env, ctx, owner, client, s, d.action, d));
+      }
       act(s, client, d.action, d, busy);
       const changed = await db
         .prepare("UPDATE desks SET payload=?,revision=revision+1 WHERE owner=? AND client=? AND revision=?")
