@@ -11,7 +11,10 @@ async function refresh(){
  form.hidden=job==="waiting";button.textContent=({profile:"Save profile",login:"Send sign-in link",signout:"Sign out",register:"Register"})[job] || "Waiting";
 }
 form.onsubmit=async e=>{e.preventDefault();button.disabled=true;try{
- await refresh();if(job==="waiting")return;
+ const intended=job,revision=desk.revision;
+ await refresh();
+ if(job!==intended||revision!==desk.revision)throw Error("Portal changed. Review the refreshed action before proceeding.");
+ if(job==="waiting")return;
  const r=await fetch("/api/action?client="+encodeURIComponent(client),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:job,revision:desk.revision})});const v=await r.json();if(!r.ok)throw Error(v.error);
  await refresh();parent.postMessage({type:"desk-portal-updated",client},location.origin);
  }catch(err){summary.textContent=err.message;}finally{button.disabled=false;}
