@@ -62,3 +62,19 @@ Each local connection exposes a fixed destination. The Connections screen previe
 The tests cover verification expiry, returning sign-in, draft revision checks, duplicate sends, partial failure recovery, user and client isolation, calendar conflicts and provider contracts. The repeatable live browser journey uses the demo fixtures. Automated tests with a stubbed adapter do not establish provider authorization or delivery.
 
 For the next iteration, validate the hosted connectors using dedicated test accounts, collect independent usability feedback, expand client membership and onboarding settings, and support provider-side reconciliation.
+
+## Security and release boundaries
+
+The Pages demo uses synthetic data and runs in the current tab. Enter sample text only. Clearing the demo removes both client records in that tab. The server edition is still a prototype. Use a disposable test workspace until the release checks below pass.
+
+- **Local development.** Use the default loopback address. The local server issues an eight-hour, HttpOnly, SameSite=Strict session on the homepage. It ignores caller-supplied user IDs. A session timeout starts a new workspace on reload. Existing anonymous cookies from older versions do not carry over. Session expiry does not erase underlying records. Keep the local database private.
+- **Hosted identity.** Deploy behind an authenticated gateway that strips untrusted identity headers and sets the authenticated visitor ID itself. Never expose the Worker directly to untrusted traffic. Confirm the gateway behavior before connecting live data.
+- **Write controls.** The backend checks the client, current revision and specific approval. Slack, Notion and voice approvals include the current mapped destination. Gmail is limited to a self-test. A missing receipt blocks automated replay. Reconcile unknown writes with the provider before taking further action.
+- **Data handling.** The activity view keeps the 200 most recent entries per client, with separate receipts. Drafts, demo messages and provider results can remain in SQLite or D1. Use test data, restrict database access and keep secrets in runtime configuration.
+
+### Release checks still needed
+
+1. Verify authenticated identity, connection ownership and tenant boundaries in a staging deployment. Exercise revocation, expiration and rate limits.
+2. Test each enabled provider with dedicated accounts. Confirm real receipts, duplicate prevention and recovery after a timeout. Add an operator reconciliation workflow.
+3. Establish retention, backup and restore procedures. Validate monitoring and rollback without logging message contents or credentials.
+4. Test with independent account managers, keyboard-only navigation, screen readers and mobile browsers. Record reproducible issues and rerun the full suite after fixes.
