@@ -239,3 +239,138 @@ test("a simultaneous send cannot pass the operation claim twice", async () => {
   assert.equal((await first).id, "ok");
   assert.equal(writes, 1);
 });
+
+test("a changed workspace cancels the calendar write after an availability check", async () => {
+  const calls = [];
+  const x = fixture({
+    invoke: async (_, action) => {
+      calls.push(action);
+      await x.act("plan", { prompt: "prepare a call briefing" });
+      return { status: "success", result: { structuredContent: { events: [] } } };
+    },
+  });
+  await x.act("plan", { prompt: "schedule" });
+  const { slots } = await x.call("A", "acme", "state");
+  await x.act("book", { slot: slots[0] });
+  const { revision } = await x.call("A", "acme", "state");
+  const r = await x.call("A", "acme", "live", {
+    action: "calendar-live",
+    slot: slots[0],
+    revision,
+    approved: true,
+  });
+  assert.equal(r.code, 409);
+  assert.deepEqual(calls, ["search_events"]);
+  assert.equal(x.db.prepare("SELECT count(*) AS n FROM operations").get().n, 0);
+});
+
+test("provider request limits are owner-wide, expire, and leave the demo usable", async (t) => {
+  t.mock.method(Date, "now", () => 180000);
+  let calls = 0;
+  const x = fixture({
+    invoke: async () => {
+      calls++;
+      return { status: "success", result: { structuredContent: { emails: [] } } };
+    },
+  });
+  const input = { action: "inbox", revision: 0 };
+  for (let i = 0; i < 20; i++) assert.equal((await x.call("A", "acme", "live", input)).code, 200);
+  assert.equal((await x.call("A", "north", "live", input)).code, 429);
+  assert.equal(calls, 20);
+  assert.equal((await x.call("B", "acme", "live", input)).code, 200);
+  assert.equal((await x.call("A", "north", "state")).code, 200);
+  Date.now.mock.mockImplementation(() => 240000);
+  assert.equal((await x.call("A", "north", "live", input)).code, 200);
+});
+test("older provider writes remain protected and status counts stay private", async () => {
+  let writes = 0;
+  const x = fixture(null, {
+    info: () => ({ slack: true, channel: "C1" }),
+    invoke: async () => {
+      writes++;
+      return { id: "ok" };
+    },
+  });
+  x.db
+    .prepare("INSERT INTO operations VALUES(?,?,?,?,?)")
+    .run("A", "acme", "slack-post-pending", "unknown", "private");
+  const { brief, providerStatus } = await x.call("A", "acme", "state");
+  assert.deepEqual(providerStatus, { complete: 0, pending: 0, unknown: 1 });
+  const r = await x.call("A", "acme", "live", {
+    action: "slack-post",
+    destination: "C1",
+    reviewed: brief,
+    approved: true,
+    revision: 0,
+  });
+  assert.equal(r.code, 409);
+  assert.equal(writes, 0);
+  for (const [owner, client] of [
+    ["A", "north"],
+    ["B", "acme"],
+  ]) {
+    const state = await x.call(owner, client, "state");
+    assert.equal(state.providerStatus.unknown, 0);
+    assert.doesNotMatch(JSON.stringify(state), /private/);
+  }
+});
+test("confirmed calendar events use a private time block without guests and replay the receipt", async () => {
+  const calls = [];
+  const x = fixture({
+    invoke: async (_, action, args) => {
+      calls.push({ action, args });
+      return {
+        status: "success",
+        result: { structuredContent: action === "search_events" ? { events: [] } : { id: "event-1" } },
+      };
+    },
+  });
+  await x.act("plan", { prompt: "schedule" });
+  const { slots } = await x.call("A", "acme", "state");
+  await x.act("book", { slot: slots[0] });
+  const { revision } = await x.call("A", "acme", "state");
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      (
+        await x.call("A", "acme", "live", {
+          action: "calendar-live",
+          slot: slots[0],
+          revision,
+          approved: true,
+        })
+      ).id,
+      "event-1",
+    );
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].args.attendees, []);
+  assert.equal(calls[1].args.notify, false);
+  assert.equal(calls[1].args.visibility, "private");
+  assert.equal(Date.parse(calls[1].args.end_time) - Date.parse(calls[1].args.start_time), 1800000);
+});
+test("server edition supports sign-out, return, partial failure and retry without duplicate mail", async () => {
+  const x = fixture();
+  await x.setup();
+  for (const action of ["signout", "login"]) assert.equal((await x.act(action)).code, 200);
+  const { state } = await x.call("A", "acme", "state");
+  assert.equal((await x.act("confirm-login", { token: "bogus" })).code, 409);
+  await x.act("confirm-login", { token: state.mail[0].token });
+  for (const action of ["send", "send", "sync", "sync", "sync"])
+    assert.equal((await x.act(action, { v: 1 })).code, 200);
+  const end = await x.call("A", "acme", "state");
+  assert.equal(end.state.mail.length, 1);
+  assert.equal(end.state.receipts.length, 6);
+});
+test("provider read responses handle reauthentication, error envelopes and valid text", async () => {
+  const responses = [
+    { status: "reauthentication_required" },
+    { status: "success", result: { isError: true } },
+    { status: "success", result: { content: [{ type: "text", text: "invalid" }] } },
+    {
+      status: "success",
+      result: { content: [{ type: "text", text: JSON.stringify({ emails: [{ subject: "Subject" }] }) }] },
+    },
+  ];
+  const x = fixture({ invoke: async () => responses.shift() });
+  for (const code of [401, 502, 502, 200])
+    assert.equal((await x.call("A", "acme", "live", { action: "inbox", revision: 0 })).code, code);
+});
