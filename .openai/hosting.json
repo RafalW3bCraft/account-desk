@@ -1,0 +1,38 @@
+{
+  "project_id": "appgprj_6b1ccda1c1c88191aa4c7d533cadd82a",
+  "d1": "DB",
+  "plugins": [
+    {
+      "id": "plugin_connector_1p_1a69035c238881919c4190932b2df699",
+      "connector_ids": [
+        "connector_76869538009648d5b282a4bb21c3d157"
+      ]
+    },
+    {
+      "id": "plugin_connector_1p_95d39881713c8191931482a62d6edff9",
+      "connector_ids": [
+        "connector_2128aebfecb84f64a069897515042a44"
+      ]
+    },
+    {
+      "id": "plugin_connector_1p_f8509de903288191b14a160c6c5d20b0",
+      "connector_ids": [
+        "connector_947e0d954944416db111db556030eea6"
+      ]
+    }
+  ],
+  "connectors": [
+    {
+      "id": "connector_76869538009648d5b282a4bb21c3d157",
+      "action_selection_mode": "read_only"
+    },
+    {
+      "id": "connector_2128aebfecb84f64a069897515042a44",
+      "action_selection_mode": "all"
+    },
+    {
+      "id": "connector_947e0d954944416db111db556030eea6",
+      "action_selection_mode": "all"
+    }
+  ]
+}
