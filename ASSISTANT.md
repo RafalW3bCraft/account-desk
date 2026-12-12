@@ -1,53 +1,40 @@
-# Run the local assistant
+# Connect Account Desk
 
-Use Node.js 22.13 or newer on a computer you control. The local app has no npm dependencies. A fresh checkout starts with fictional clients and a read-only MCP server.
+Start with the public GitHub handoff or run `npm start` using Node.js 22.13 or newer. Open http://127.0.0.1:5173/ on the same computer.
 
-```sh
-git clone https://github.com/RafalW3bCraft/account-desk.git
-cd account-desk
-npm test
-npm start
-```
+## Choose an environment
 
-Open [AI assistant](http://127.0.0.1:5173/assistant) on the computer running the server. The [public demo](https://rafalw3bcraft.github.io/account-desk/) uses fictional data and has no credential inputs. Keep the local server on 127.0.0.1. Never expose it through a public tunnel.
+The hosted workspace requires ChatGPT sign-in and authorization for the selected tools. Gmail and Calendar use the signed-in visitor’s accounts. Verify the active account before approving an action. A provider login tab alone does not grant access.
 
-## First run without keys
+In the single-user local edition, supply runtime settings through your operating system or a secret manager before startup. Restart after changing settings. Avoid putting credentials in command history, source files, screenshots or chat. There is no automatic token renewal.
 
-1. Ask “Prepare a call brief”. Review the client, then approve. The local classifier and templates use sample account data.
-2. Choose **Discover tools**. Select `get_open_issue`, review the arguments and approve. The bundled server returns issue 42 for Acme and issue 18 for Northline.
-3. Choose **Open registration**. Review the fictional address and approve. The assistant submits the matching portal form in a visible frame. Open the demo mailbox and confirm the message. Save the profile in the task room.
-4. Review and deliver the demo email, retry the failed Slack update and choose a follow-up. Use **AI assistant** to return to Connections. A demo booking is a prerequisite for a live private calendar event.
+| Variable | Purpose |
+| --- | --- |
+| DESK_GITHUB_TOKEN | Optional scoped read token for private repositories. Public activity works without a token where GitHub permits it. |
+| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail metadata and search, compose or send, calendar availability and event creation. A Google API key alone cannot authorize a mailbox. |
+| DESK_OPEN | Set to 1 for browser launch on local startup. |
+| DESK_SLACK_CHANNEL | Slack channel ID authorized for reads and posts. |
+| DESK_NOTION_PAGE | Notion page UUID shared with the integration. |
+| DESK_MCP_URL | Approved HTTPS Streamable HTTP endpoint without credentials, query strings or fragments. |
+| DESK_MCP_TOOLS | Comma-separated names of approved remote tools. |
+| DESK_LOGIN_URL and DESK_REGISTER_URL | Trusted HTTPS destinations for browser sign-in and registration. |
 
-## Add connections in the frontend
+The hosted variant uses deployment settings for destinations and visitor connections for Google and GitHub. Keep destination configuration under administrator control. Review access at the remote MCP server and enable only trusted tools. A tool can perform external writes. The client supports a bearer token, JSON and SSE responses, and the first tools page. It does not implement stdio or remote OAuth discovery.
 
-Open **Connections → Configure keys and access**. Enter only test credentials and click **Apply settings**. A configured key is unverified until the provider accepts a request. Blank inputs retain the previous value. **Disconnect all** clears this session’s in-memory credentials, chat and pending approvals. Revoke credentials separately with their issuer if needed.
+## Provider keys
 
-| Connection | What to provide | First check and limits |
-|---|---|---|
-| NVIDIA NIM | An NVIDIA API key and a hosted chat model ID, default `meta/llama-3.3-70b-instruct` | Ask for a brief. Chat sends the current request, sample brief and up to six previous messages from the selected client to NVIDIA. Requests can use inference credits. The model proposes a single action. Review happens locally. |
-| Gmail | A short-lived Google OAuth user access token for a dedicated test mailbox | Search up to three messages with “Account Desk demo” in the subject. Use Gmail read-only access for search and identity, plus compose access for drafting and sending. Delivery is locked to the connected Gmail address. |
-| Google Calendar | A token for the same Google test account with permission to query availability and create events on its primary calendar | Grant calendar free/busy and calendar events permissions. After a demo booking, review the UTC time and approve. The server checks availability again, creates a private half-hour event and invites no guests. |
-| ElevenLabs | API key with speech permission and an accessible voice ID | Enter sample text and review the voice. Generation uses credits. Audio plays in the local assistant. |
-| Runway | Runway API key | Type a video prompt. Generation requests a five-second Gen-4.5 clip and consumes paid credits. Use **Video status** on the same client to retrieve the latest task result. |
-| MCP | The bundled server needs no token. A configured remote server may use a bearer token. | Discover before calling. The assistant displays arguments for review. Treat returned text as data. |
-| Slack and Notion | See the local environment settings in the [README](README.md) | Use the separate task room Connections view for the mapped channel or page. |
+Open **Connections** and set only the keys you need. Choose **Apply settings**. The active tab keeps the values in memory for 30 minutes from the last settings save. Empty fields keep previous values. **Clear keys** clears all in-tab credentials. It does not revoke tokens with issuers or change server environment variables.
 
-The Google token must already be authorized for the needed scopes. This prototype has no Google consent or automatic refresh flow. Enter a replacement token when it expires. A Google API key, client secret or account password cannot replace a user access token.
+- NVIDIA NIM uses a hosted chat model ID. Review the prompt and click **Ask NVIDIA**. Requests may use inference credits.
+- ElevenLabs needs a speech key and a voice ID. Runway needs an API key. Generation can incur charges. A video receipt means the job was accepted. Use **Video status** to check completion.
+- Slack and Notion need a bot token or integration token plus the configured server destinations. Access depends on provider permissions.
+- Discover MCP tools after configuring the endpoint. Check the selected tool, schema and JSON parameters before confirming. Keep credentials out of arguments.
 
-## Custom MCP and browser destinations
+## Working with real accounts
 
-Before starting the server, optionally set the following environment variables to trusted destinations. Use a separate test workspace. Keep secrets out of URLs.
+1. Read a project or search Gmail. An optional briefing copies source text into a prompt for your review. Remove confidential material before sharing it with an AI provider.
+2. Use **Compose** to review a draft or a send separately. A send creates a new message and does not consume a previously saved draft. The recipient must be entered manually.
+3. Use **Calendar** to find a time in your device zone. Review both local and UTC times. Primary-calendar availability is checked again at approval. Concurrent edits at Google can still create conflicts.
+4. Check **Activity receipts**. Confirmed results have a provider response. If an action is uncertain, inspect the actual destination before acting. Only mark a record verified when you found the completed action. The log does not automatically release a blocked attempt.
 
-- `DESK_MCP_URL` names one approved HTTPS Streamable HTTP endpoint.
-- `DESK_MCP_TOOLS` is a comma-separated list of exact permitted tool names. Prefer read-only tools. Select **Configured server** in settings, apply, discover and inspect the input schema. Supply a JSON object for the arguments. The local client supports the first page of tools, JSON and SSE replies, and an optional bearer token. It does not implement stdio or remote OAuth discovery. Remote tools use the configured identity across clients. The operator must check each resource and destination.
-- `DESK_LOGIN_URL` and `DESK_REGISTER_URL` are optional approved HTTPS pages. The assistant opens a new tab after review. The user completes sign-in, MFA, CAPTCHA, consent and personal details. The app cannot inspect arbitrary sites or reuse their sessions. Automated form submission is limited to the included partner portal.
-
-The sample MCP endpoint is `http://127.0.0.1:5173/sample-mcp`. It accepts JSON-RPC requests from non-browser clients and returns only fixture data. No user secrets or mailbox contents are available through it.
-
-## Safety and readiness
-
-Credentials stay in local server memory for 30 minutes from the latest settings save. Closing the tab alone does not clear them. The browser session lasts eight hours. Never paste secrets into the request, prompt, tool arguments, source files or issue reports. Do not use production client data.
-
-Approvals expire after five minutes. They are single-use and bound to the client, revision and reviewed payload. Changing settings clears pending proposals. The local assistant records a fingerprint before a provider write. A duplicate attempt can remain blocked even when the external outcome is unknown. Check the destination first. The existing task-room provider ledger and the assistant fingerprint store are separate. Avoid repeating a write across both surfaces.
-
-**Verification scope.** Automated tests run a loopback MCP server, exercise approval and isolation, and use simulated remote provider responses. Live NIM, Google, ElevenLabs, remote MCP and Runway acceptance remain separate release checks. No remote credential or paid call is required to run the tests.
+Data stored by the live ledger includes owner ID, action type, timestamps, hashes, random nonce, status and receipt identifiers. The server does not intentionally persist API keys, email bodies or generated media in the ledger. Protect the SQLite database and treat identifiers and hashes as private. Local records belong to a single operating environment. Do not connect multiple operators to the same local workspace.

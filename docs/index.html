@@ -2,70 +2,72 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self';connect-src 'none';form-action 'none';base-uri 'none';object-src 'none'"
+      content="default-src 'none';style-src 'self';script-src 'self';connect-src https://api.github.com;form-action 'none';base-uri 'none'"
     />
-    <title>Account Desk · Interactive demo</title>
-    <link rel="stylesheet" href="desk.css?v=4" />
-    <script type="module" src="desk.js?v=4"></script>
+    <meta name="referrer" content="no-referrer" />
+    <title>Account Desk · Project handoff</title>
+    <link rel="stylesheet" href="release.css" />
+    <script src="release.js" defer></script>
   </head>
   <body>
     <header>
-      <div class="wrap bar">
-        <svg viewBox="0 0 36 36" width="34" aria-hidden="true">
-          <rect width="36" height="36" rx="9" fill="#c9f98e" />
-          <path d="M8 9h12v5H8zm0 8h7v10H8zm10 0h10v10H18zm5-8h5v5h-5z" fill="#153630" />
-        </svg>
-        <b>Account Desk</b><span class="pill">Interactive demo</span>
-        <a href="https://github.com/RafalW3bCraft/account-desk" target="_blank" rel="noopener">GitHub</a>
-        <button class="reset" id="reset">Reset demo</button>
+      <div>
+        <strong><span aria-hidden="true">▦</span>Account Desk</strong
+        ><a href="https://github.com/RafalW3bCraft/account-desk">Source code</a>
       </div>
     </header>
-    <main class="wrap">
-      <noscript
-        >This interactive demo needs JavaScript enabled. The GitHub link above includes setup
-        instructions.</noscript
-      >
-      <nav id="portfolio" aria-label="Client work queue"></nav>
-      <div class="top">
+    <main>
+      <small>PUBLIC GITHUB ACTIVITY</small>
+      <h1>Prepare a project handoff</h1>
+      <p>
+        Turn recent commits and open issues into an update you can review and
+        share.
+      </p>
+      <form id="project">
+        <label for="repo">Public GitHub repository</label>
         <div>
-          <small>Account workspace</small>
-          <h1 id="name">Client onboarding</h1>
+          <input
+            id="repo"
+            spellcheck="false"
+            required
+            maxlength="200"
+            value="RafalW3bCraft/account-desk"
+          /><button>Read GitHub</button>
         </div>
-        <div class="controls">
-          <label for="zone">Time zone</label>
-          <select id="zone">
-            <option value="UTC">UTC</option>
-            <option value="local">My local time</option>
-          </select>
-          <label
-            >Client
-            <select id="client">
-              <option value="acme">Acme Studio</option>
-              <option value="north">Northline</option>
-            </select></label
-          >
-        </div>
-      </div>
-      <div id="status" role="alert" tabindex="-1"></div>
-      <div class="layout">
-        <div>
-          <div id="progress"></div>
-          <section id="task" aria-live="polite">Loading your workspace…</section>
-          <div id="history"></div>
-          <div id="exports"></div>
-        </div>
-        <aside>
-          <div id="facts"></div>
-          <div id="proof"></div>
-        </aside>
+      </form>
+      <p id="status" role="status"></p>
+      <div class="grid">
+        <section>
+          <h2>Project activity</h2>
+          <div id="sources"></div>
+        </section>
+        <section>
+          <h2>Handoff note</h2>
+          <p>
+            Check each claim against the source. Add your decision or the next
+            owner before sharing.
+          </p>
+          <label for="note">Editable update</label>
+          <textarea id="note" rows="12" disabled></textarea>
+          <button id="copy" disabled>Copy update</button>
+          <button id="save" disabled>Download text</button>
+          <p id="notice" role="status"></p>
+        </section>
       </div>
       <footer>
-        <a href="https://github.com/RafalW3bCraft/account-desk/blob/main/ASSISTANT.md" target="_blank" rel="noopener">Set up the local AI assistant and plugins</a><br />
-        Fictional clients · Changes stay in this tab. Use sample information only. No external accounts,
-        emails or calendar events are created.
+        <h2>Need email, calendar or AI assistance?</h2>
+        <p>
+          Run the private workspace with your own connections. This public page
+          reads GitHub directly. It has no credentials, private inbox or send
+          controls.
+        </p>
+        <a
+          href="https://github.com/RafalW3bCraft/account-desk/blob/main/ASSISTANT.md"
+          >Set up your workspace</a
+        >
       </footer>
     </main>
   </body>

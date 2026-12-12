@@ -1,0 +1,235 @@
+import "./build.mjs";
+const { default: app } = await import("../dist/server/index.js");
+import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import { spawn } from "node:child_process";
+
+const env = process.env;
+process.umask(0o077);
+mkdirSync(".local", { recursive: true });
+const db = new DatabaseSync(".local/live.sqlite");
+db.exec("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)");
+for (const name of readdirSync("drizzle")
+  .filter((s) => s.endsWith(".sql"))
+  .sort()) {
+  if (db.prepare("SELECT 1 FROM migrations WHERE name=?").get(name)) continue;
+  db.exec("BEGIN");
+  try {
+    db.exec(readFileSync("drizzle/" + name, "utf8"));
+    db.prepare("INSERT INTO migrations VALUES(?)").run(name);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+const DB = {
+  prepare(sql) {
+    const stmt = db.prepare(sql);
+    return {
+      bind(...args) {
+        return {
+          first: () => stmt.get(...args),
+          run: () => ({ meta: stmt.run(...args) }),
+          all: () => ({ results: stmt.all(...args) }),
+        };
+      },
+    };
+  },
+};
+const git = "https://api.github.com/repos/";
+const calendar = "https://www.googleapis.com/calendar/v3";
+const mail = "https://gmail.googleapis.com/gmail/v1/users/me";
+async function call(url, token, payload) {
+  const res = await fetch(url, {
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "user-agent": "account-desk",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    method: payload ? "POST" : "GET",
+    body: payload ? JSON.stringify(payload) : undefined,
+    redirect: "error",
+    signal: AbortSignal.timeout(25000),
+  });
+  if (!res.ok) throw Error("No provider receipt.");
+  return res.json();
+}
+const utf8 = (str, encoding) => Buffer.from(str, "utf8").toString(encoding);
+async function execute(method, a) {
+  if (method === "search_commits") {
+    const data = await call(
+      git + a.repository_full_name + "/commits?per_page=5",
+      env.DESK_GITHUB_TOKEN,
+    );
+    return {
+      commits: data.map((c) => ({ sha: c.sha, message: c.commit.message })),
+    };
+  }
+  const token = env.DESK_GOOGLE_TOKEN;
+  if (!token) throw Error("Google not configured.");
+  if (method === "get_availability") {
+    const data = await call(calendar + "/freeBusy", token, {
+      timeMin: a.time_min,
+      timeMax: a.time_max,
+      items: [{ id: "primary" }],
+    });
+    return { calendars: [data.calendars.primary] };
+  }
+  if (method === "create_event") {
+    return call(
+      calendar + "/calendars/primary/events?sendUpdates=none",
+      token,
+      {
+        summary: a.title,
+        start: { dateTime: a.start_time },
+        end: { dateTime: a.end_time },
+        visibility: "private",
+      },
+    );
+  }
+  if (method === "search_emails") {
+    const data = await call(
+      mail + "/messages?maxResults=5&q=" + encodeURIComponent(a.query),
+      token,
+    );
+    const emails = await Promise.all(
+      (data.messages || []).slice(0, 5).map(async (m) => {
+        const item = await call(
+          mail +
+            "/messages/" +
+            encodeURIComponent(m.id) +
+            "?format=metadata&metadataHeaders=Subject",
+          token,
+        );
+        return {
+          subject: item.payload?.headers?.find(
+            (h) => h.name.toLowerCase() === "subject",
+          )?.value,
+          snippet: item.snippet,
+        };
+      }),
+    );
+    return { emails };
+  }
+  if (method === "create_draft" || method === "send_email") {
+    const mailbox = await call(mail + "/profile", token);
+    if (!/^[a-z0-9_.+%-]+@[a-z0-9.-]+$/i.test(mailbox.emailAddress))
+      throw Error("Account unavailable.");
+    const parts = [];
+    let piece = "";
+    for (const c of a.subject) {
+      if (Buffer.byteLength(piece + c) > 42) {
+        parts.push(piece);
+        piece = "";
+      }
+      piece += c;
+    }
+    parts.push(piece);
+    const subject = parts
+      .map((s) => "=?UTF-8?B?" + utf8(s, "base64") + "?=")
+      .join("\r\n ");
+    const body = utf8(a.payload.body.content, "base64")
+      .match(/.{1,76}/g)
+      .join("\r\n");
+    const message = {
+      raw: utf8(
+        [
+          "From: " + mailbox.emailAddress,
+          "To: " + a.to,
+          "Subject: " + subject,
+          "MIME-Version: 1.0",
+          "Content-Type: text/plain; charset=UTF-8",
+          "Content-Transfer-Encoding: base64",
+          "",
+          body,
+        ].join("\r\n"),
+        "base64url",
+      ),
+    };
+    return method === "create_draft"
+      ? call(mail + "/drafts", token, { message })
+      : call(mail + "/messages/send", token, message);
+  }
+  throw Error("Unsupported action.");
+}
+const CONNECTORS = {
+  async invoke(_id, method, args) {
+    if (method !== "search_commits" && !env.DESK_GOOGLE_TOKEN)
+      return { status: "reauthentication_required" };
+    const structuredContent = await execute(method, args);
+    return { status: "success", result: { structuredContent } };
+  },
+};
+const port = Number(env.PORT || 5173);
+const host = "127.0.0.1:" + port;
+const secret = randomBytes(32).toString("hex");
+const runtime = {
+  DB,
+  DESK_LOGIN_URL: env.DESK_LOGIN_URL,
+  DESK_REGISTER_URL: env.DESK_REGISTER_URL,
+  DESK_MCP_URL: env.DESK_MCP_URL,
+  DESK_MCP_TOOLS: env.DESK_MCP_TOOLS,
+  DESK_LOCAL: true,
+  DESK_SLACK_CHANNEL: env.DESK_SLACK_CHANNEL,
+  DESK_NOTION_PAGE: env.DESK_NOTION_PAGE,
+};
+const server = createServer(async (req, res) => {
+  try {
+    if (
+      req.headers.host !== host ||
+      !req.url.startsWith("/") ||
+      req.url.startsWith("//") ||
+      (req.headers["sec-fetch-site"] === "cross-site" && req.method !== "GET")
+    ) {
+      res.writeHead(403).end();
+      return;
+    }
+    const h = new Headers({
+      "content-type": req.headers["content-type"] || "",
+      origin: req.headers.origin || "",
+    });
+    const auth = req.headers.cookie
+      ?.split(/;\s*/)
+      .includes("account_desk=" + secret);
+    if (auth) h.set("oai-authenticated-user-id", "local-owner");
+    if (req.method === "GET" && req.url === "/")
+      res.setHeader(
+        "Set-Cookie",
+        "account_desk=" + secret + "; HttpOnly; SameSite=Strict; Path=/",
+      );
+    const r = new Request("http://" + host + req.url, {
+      method: req.method,
+      headers: h,
+      ...(req.method === "POST"
+        ? { body: Readable.toWeb(req), duplex: "half" }
+        : {}),
+    });
+    const result = await app.fetch(r, runtime, { props: { CONNECTORS } });
+    res.writeHead(result.status, Object.fromEntries(result.headers));
+    res.end(new Uint8Array(await result.arrayBuffer()));
+  } catch {
+    res.writeHead(500).end();
+  }
+});
+server.listen(port, "127.0.0.1", () => {
+  const url = "http://" + host + "/";
+  console.log("Account Desk is listening at " + url);
+  if (env.DESK_OPEN === "1") {
+    const command =
+      process.platform === "darwin"
+        ? "open"
+        : process.platform === "win32"
+          ? "explorer.exe"
+          : "xdg-open";
+    const child = spawn(command, [url], { detached: true, stdio: "ignore" });
+    child.on("error", () =>
+      console.log("Open the printed address in a browser."),
+    );
+    child.unref();
+  }
+});
