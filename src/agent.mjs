@@ -168,6 +168,14 @@ export function act(s, client, action, data = {}, busy = []) {
       if (typeof data.prompt !== "string" || data.prompt.length > 600)
         fail("Enter a request of up to 600 characters.", 422);
       const prompt = data.prompt.trim();
+      // Never silently apply a request naming another known account.
+      const normalized = " " + words(prompt).join(" ") + " ";
+      for (const [id, other] of Object.entries(clients)) {
+        if (id === client) continue;
+        const aliases = [other.name, other.name.split(" ")[0], other.contact, other.email];
+        if (aliases.some((name) => normalized.includes(" " + words(name).join(" ") + " ")))
+          fail("This request mentions " + other.name + ". Select that client or update the request.", 422);
+      }
       const intent = classify(prompt);
       if (!intent) fail("Try asking to onboard a client, prepare a brief, or book a follow-up.", 422);
       s.intent = intent;
