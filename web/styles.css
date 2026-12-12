@@ -460,3 +460,18 @@ button:disabled {
     font-size: 16px;
   }
 }
+
+.assistantLink {
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+@media (max-width: 530px) {
+  header .mode {
+    display: none;
+  }
+  .assistantLink {
+    margin-left: auto;
+  }
+}

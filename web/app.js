@@ -6,8 +6,8 @@ const $ = (s) => document.querySelector(s),
     );
 const labels = { room: "Task room", mail: "Mailbox", log: "Activity", connections: "Connections" };
 let audioURL = null;
-let client = "acme",
-  view = "room",
+let client = /^#north(?:-mail)?$/.test(location.hash) ? "north" : "acme",
+  view = /^#(north|acme)-mail$/.test(location.hash) ? "mail" : "room",
   desk,
   serial = 0,
   locked = false,
@@ -347,6 +347,18 @@ function connections() {
 function render() {
   if (!desk) return;
   releaseAudio();
+  if (["127.0.0.1", "localhost"].includes(location.hostname)) {
+    let link = $("#assistantLink");
+    if (!link) {
+      link = document.createElement("a");
+      link.id = "assistantLink";
+      link.textContent = "AI assistant";
+      link.className = "assistantLink";
+      $("header").append(link);
+    }
+    link.href = "/assistant#" + client;
+    link.onclick = () => mayLeave();
+  }
   $("#crumb").textContent = labels[view];
   $("#title").textContent = labels[view];
   $("#clienttag").textContent = desk.client.name;

@@ -61,5 +61,12 @@ form.onsubmit = async (e) => {
   }
 };
 refresh()
-  .then(() => (button.disabled = false))
+  .then(() => {
+    button.disabled = false;
+    if (parent !== window)
+      parent.postMessage(
+        { type: "desk-portal-ready", job, client, revision: desk.revision },
+        location.origin,
+      );
+  })
   .catch((err) => (summary.textContent = err.message));
