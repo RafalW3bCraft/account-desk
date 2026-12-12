@@ -28,6 +28,12 @@ A compact classifier chooses among onboarding, call preparation and scheduling. 
 
 The public Pages edition uses per-tab state. The server edition has isolated storage and optional provider adapters. The current public demo and server release are separate targets. Test results from one do not certify the other.
 
+## Assistant milestone
+
+The local assistant supports an optional NIM planner, a connection form, an included read-only MCP service, a configured remote MCP endpoint and named browser destinations. The assistant shows proposed actions for review. Browser automation remains limited to the fictional portal. The Google path uses temporary OAuth tokens, with Gmail limited to the connected address. ElevenLabs and Runway requests require approval and may incur charges.
+
+The next release should consolidate the two write ledgers, add a provider-managed OAuth consent and refresh flow, verify dedicated test accounts, and test keyboard and mobile use with independent users. An operator should be able to reconcile an uncertain write without deleting its history.
+
 ## Production gates
 
 | Priority | Deliverable | Evidence required before release |

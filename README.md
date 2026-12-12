@@ -8,6 +8,10 @@ The GitHub Pages edition in `docs/` runs the same classifier and transition engi
 
 Read the [release plan and judge walkthrough](ROADMAP.md). The public demo now prioritizes interrupted handoffs. Use the time-zone selector to review an appointment in device time. The handoff panel exports a text summary and a private calendar file without guests. Files stay on your device until you share or import them.
 
+## Local AI assistant
+
+[Set up the assistant](ASSISTANT.md) for NVIDIA NIM chat, Google OAuth, ElevenLabs, Runway and MCP. The assistant is available on the local Node server. Start with the included read-only MCP server and offline planner, then enable provider credentials in the local Connections form. Leave real credentials out of the public demo.
+
 ## Run
 
 Requires Node.js 22.13 or later with built-in SQLite. The demo uses no npm dependencies or API keys.
