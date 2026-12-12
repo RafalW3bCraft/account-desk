@@ -354,12 +354,37 @@ async function handle(env, ctx, owner, d) {
       .filter(Boolean),
   };
   if (d.op === "status") {
+    const filter =
+      d.unresolved === true
+        ? "state IN ('dispatching','uncertain')"
+        : "state!='review'";
+    const args = [owner];
+    let before = "";
+    if (d.before) {
+      check(
+        Number.isSafeInteger(d.before.updated) &&
+          typeof d.before.nonce === "string" &&
+          d.before.nonce.length <= 64,
+        "Invalid receipt cursor.",
+      );
+      before = " AND (updated,nonce)<(?,?)";
+      args.push(d.before.updated, d.before.nonce);
+    }
     const rows = await query(
-      "SELECT kind,state,updated,receipt,nonce FROM live_receipts WHERE owner=? AND state!='review' ORDER BY updated DESC LIMIT 30",
-      owner,
+      "SELECT kind,state,updated,receipt,nonce FROM live_receipts WHERE owner=? AND " +
+        filter +
+        before +
+        " ORDER BY updated DESC,nonce DESC LIMIT 31",
+      ...args,
     ).all();
+    const pending = await query(
+      "SELECT count(*) AS total FROM live_receipts WHERE owner=? AND state IN ('dispatching','uncertain')",
+      owner,
+    ).first();
     return json({
-      history: rows.results,
+      history: rows.results.slice(0, 30),
+      hasMore: rows.results.length > 30,
+      unresolved: pending.total,
       local: env.DESK_LOCAL === true,
       slack: config.slack,
       notion: config.notion,
@@ -372,6 +397,20 @@ async function handle(env, ctx, owner, d) {
     const p = plan({ ...d, text: "" }, config);
     check(["slack", "notion"].includes(p.kind), "Unsupported connection.");
     return json(await team(p, keyOf(d), true));
+  }
+  if (d.op === "cancel") {
+    const change = await query(
+      "DELETE FROM live_receipts WHERE owner=? AND state='review' AND nonce=?",
+      owner,
+      field(d.nonce, 64),
+    ).run();
+    check(
+      change.meta.changes,
+      "Review is no longer active. Check receipts for any previous attempt.",
+    );
+    return json({
+      result: "Approval cancelled. No action was dispatched from this review.",
+    });
   }
   if (d.op === "verify") {
     const result = await query(
@@ -549,6 +588,16 @@ async function handle(env, ctx, owner, d) {
   }
   check(["review", "approve"].includes(d.op), "Choose an action.");
   const p = plan(d, config);
+  if (d.key)
+    check(
+      typeof d.key === "string" &&
+        d.key.length <= 3000 &&
+        !(
+          d.key.length >= 8 &&
+          JSON.stringify(p).includes(JSON.stringify(d.key).slice(1, -1))
+        ),
+      "Remove credentials from the action details.",
+    );
   if (["voice", "video", "slack", "notion"].includes(p.kind)) keyOf(d);
   const fingerprint = await hash(
     JSON.stringify(p.kind === "event" ? ["calendar", p.start] : p),

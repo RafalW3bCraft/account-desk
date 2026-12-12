@@ -304,3 +304,25 @@ textarea {
     grid-template-columns: 100%;
   }
 }
+
+#decision {
+  border-left: 0.4rem solid #347258;
+  background: #fafff5;
+}
+#decision h2 {
+  margin-top: 0.5rem;
+}
+#decision a {
+  margin-right: 1rem;
+  display: inline-block;
+}
+#scope {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+#scope[data-stale="true"] {
+  color: #833811;
+}
+button:disabled {
+  cursor: default;
+}

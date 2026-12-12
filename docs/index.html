@@ -9,8 +9,8 @@
     />
     <meta name="referrer" content="no-referrer" />
     <title>Account Desk · Project handoff</title>
-    <link rel="stylesheet" href="release.css" />
-    <script src="release.js" defer></script>
+    <link rel="stylesheet" href="release.css?v=2" />
+    <script src="release.js?v=2" defer></script>
   </head>
   <body>
     <header>
@@ -39,6 +39,13 @@
         </div>
       </form>
       <p id="status" role="status"></p>
+      <section id="decision" hidden aria-labelledby="focus">
+        <small>HANDOFF PRIORITY</small>
+        <h2 id="focus"></h2>
+        <p id="reason"></p>
+        <a id="evidence" target="_blank" rel="noreferrer">Inspect source</a>
+        <button type="button" id="accept">Add next step to note</button>
+      </section>
       <div class="grid">
         <section>
           <h2>Project activity</h2>
@@ -46,9 +53,10 @@
         </section>
         <section>
           <h2>Handoff note</h2>
+          <p id="scope" role="status"></p>
           <p>
-            Check each claim against the source. Add your decision or the next
-            owner before sharing.
+            Check each claim against the source. Choose a next step or add the
+            next owner before sharing.
           </p>
           <label for="note">Editable update</label>
           <textarea id="note" rows="12" disabled></textarea>
