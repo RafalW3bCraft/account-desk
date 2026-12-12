@@ -13,6 +13,8 @@ const trained = Object.fromEntries(Object.entries(examples).map(([k, lines]) => 
 const vocabulary = new Set(Object.values(trained).flatMap(m=>[...m.count.keys()]));
 const stop = new Set(["a","the","and","up","to","my","for","an","before","what","we","did","new","next"]);
 export function classify(text) {
+  // Registration is the prerequisite when an onboarding request also asks for a follow-up.
+  if (/\b(onboard(?:ing)?|register)\b/i.test(text) && !/\b(brief(?:ing)?|review|summarize)\b/i.test(text)) return "onboard";
   const tokens = words(text).filter(t=>vocabulary.has(t)&&!stop.has(t));
   if (!tokens.length) return null;
   const ranked = Object.entries(trained).map(([name,m])=>[name,tokens.reduce((n,t)=>n+Math.log(((m.count.get(t)||0)+1)/(m.total+vocabulary.size)),0)]).sort((a,b)=>b[1]-a[1]);
@@ -63,7 +65,7 @@ export function act(s,client,action,data={},busy=[]) {
       note(s,"Requested returning-user sign-in email");break;
     }
     case "confirm-login": {
-      const msg=s.mail.find(m=>m.kind==="login" && m.token===data.token && m.expires>Date.now());
+      const msg=s.mail.find(m=>m.kind==="login" && m.to==="manager@desk.example" && m.from==="access@portal.example" && m.token===data.token && m.expires>Date.now());
       if(!msg||!s.portal?.confirmed)fail("Sign-in request expired or did not match.");
       s.session=true;s.mail=s.mail.filter(m=>m!==msg);note(s,"Returning user signed in");break;
     }
