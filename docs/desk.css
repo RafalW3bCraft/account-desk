@@ -366,3 +366,98 @@ select {
     padding: 6px;
   }
 }
+#portfolio {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 20px 0 0;
+  gap: 12px;
+}
+.account {
+  background: white;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 14px 16px;
+  min-height: 50px;
+}
+.account[aria-current="true"] {
+  border-color: var(--green);
+  box-shadow: inset 4px 0 var(--green);
+  background: #e8f4e5;
+}
+.account:hover {
+  background: #def0d9;
+}
+.account strong {
+  color: var(--green);
+  font-size: 13px;
+}
+.controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.controls label {
+  color: var(--sub);
+  font-weight: 550;
+}
+.controls select {
+  margin: 0 5px;
+}
+h2[tabindex]:focus {
+  outline: none;
+}
+.tip {
+  font-size: 13px;
+  margin: 14px 0 0;
+}
+#exports summary {
+  color: var(--green);
+}
+@media (max-width: 760px) {
+  #portfolio {
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .account {
+    display: block;
+    padding: 10px 11px;
+    overflow-wrap: anywhere;
+  }
+  .account strong {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+    width: 100%;
+  }
+  .controls label:last-child {
+    display: none;
+  }
+  .controls select {
+    width: 100%;
+    margin: 0;
+  }
+  .controls label:first-child {
+    font-size: 14px;
+  }
+  .top {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .top .controls {
+    grid-column: 1/-1;
+  }
+  .top label {
+    width: auto;
+  }
+}

@@ -1,5 +1,5 @@
-import { clients, sources, brief } from "./agent.js";
-import { transition, empty, available, restore } from "./workspace.js";
+import { clients, sources, brief } from "./agent.js?v=4";
+import { transition, empty, available, restore, overview, handoff, calendarFile } from "./workspace.js?v=4";
 
 const $ = (id) => document.getElementById(id);
 const esc = (value) =>
@@ -9,15 +9,19 @@ const esc = (value) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 const key = "account-desk:demo:v1";
+const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+let timeZone = "UTC";
 const date = (t) =>
   new Date(t).toLocaleString("en-GB", {
-    timeZone: "UTC",
+    timeZone,
     weekday: "short",
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
-  }) + " UTC";
+  }) +
+  " " +
+  timeZone;
 const btn = (id, label, alt = false) =>
   '<button type="button" id="' + id + '" class="' + (alt ? "light" : "primary") + '">' + label + "</button>";
 const action = (id, fn) => {
@@ -62,6 +66,7 @@ function run(...steps) {
     db = transition(db, steps);
     save();
     render();
+    $("task").querySelector("h2")?.focus({ preventScroll: true });
   } catch (err) {
     if (/expired|no longer available/i.test(err.message)) render();
     $("status").textContent = err.message;
@@ -85,9 +90,75 @@ $("reset").onclick = () => {
     render();
   }
 };
+function downloadFile(name, type, body) {
+  const url = URL.createObjectURL(new Blob([body], { type }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function portfolio() {
+  $("portfolio").innerHTML = overview(db)
+    .map(
+      (item) =>
+        '<button type="button" class="account" id="account-' +
+        item.id +
+        '" aria-current="' +
+        (item.id === db.client) +
+        '"><span>' +
+        esc(item.name) +
+        "</span><strong>" +
+        esc(item.label) +
+        "</strong></button>",
+    )
+    .join("");
+  for (const item of overview(db))
+    action("account-" + item.id, () => {
+      if (!mayLeave()) return;
+      db.client = item.id;
+      const s = db.accounts[db.client];
+      if (s.portal && s.intent !== "onboard" && item.priority <= 2)
+        run(["plan", { prompt: "Resume onboarding" }]);
+      else {
+        save();
+        render();
+      }
+      $("task").querySelector("h2")?.focus();
+    });
+}
+function exportPanel(s) {
+  $("exports").innerHTML = "";
+  if (!s.intent) return;
+  $("exports").innerHTML =
+    '<details><summary>Review and download handoff</summary><div class="box">' +
+    esc(handoff(db)) +
+    '</div><p>Files use sample data. Drafts and inbox contents stay out of the summary. Calendar files have no guests.</p><div class="actions">' +
+    btn("summaryFile", "Download summary", true) +
+    (s.booking ? btn("eventFile", "Download calendar file", true) : "") +
+    "</div></details>";
+  action("summaryFile", () =>
+    downloadFile(db.client + "-handoff.txt", "text/plain;charset=utf-8", handoff(db)),
+  );
+  action("eventFile", () => {
+    try {
+      downloadFile(db.client + "-follow-up.ics", "text/calendar;charset=utf-8", calendarFile(db));
+    } catch (error) {
+      $("status").textContent = error.message;
+      $("status").focus();
+    }
+  });
+}
+$("zone").onchange = () => {
+  timeZone = $("zone").value === "local" ? localZone : "UTC";
+  // Time display changes must never replace an in-progress draft or request.
+  if (!$("body") && !$("prompt")) render();
+};
 function card(eyebrow, title, description, content) {
   $("task").innerHTML =
-    "<small>" + eyebrow + "</small><h2>" + title + "</h2><p>" + description + "</p>" + content;
+    "<small>" + eyebrow + '</small><h2 tabindex="-1">' + title + "</h2><p>" + description + "</p>" + content;
 }
 function render() {
   const id = db.client,
@@ -99,6 +170,8 @@ function render() {
     : persistent
       ? ""
       : "Temporary mode. Refreshing will clear this run.";
+  portfolio();
+  exportPanel(s);
   $("client").value = id;
   $("name").textContent = c.name;
   $("facts").innerHTML =
@@ -342,8 +415,17 @@ function render() {
       '<div class="box">' +
       esc(brief(c, s)) +
       "</div>" +
-      btn("brief", "Prepare call brief"),
+      '<div class="actions">' +
+      btn("brief", "Prepare call brief") +
+      btn("openExport", "Review handoff", true) +
+      "</div>",
   );
+  action("openExport", () => {
+    const panel = $("exports").querySelector("details");
+    panel.open = true;
+    panel.querySelector("summary").focus();
+    panel.scrollIntoView({ block: "nearest" });
+  });
   action("brief", () => run(["plan", { prompt: prompts[1] }]));
 }
 function planner(c, s) {
@@ -353,13 +435,14 @@ function planner(c, s) {
   card(
     "New request",
     "What should I handle for " + c.name + "?",
-    "Try the full onboarding run, prepare a call brief or find a meeting time.",
+    "Start with onboarding to see a draft, a failed Slack update and a safe retry. You can also choose a shorter task.",
     "<nav>" +
       ["Onboarding", "Call brief", "Follow-up"].map((x, i) => btn("preset" + i, x, true)).join("") +
       '</nav><label><textarea aria-label="Request" rows="3" maxlength="600" id="prompt">' +
       esc(s.request || prompts[0].replace("CLIENT", c.name)) +
       "</textarea></label>" +
-      btn("plan", "Build plan →"),
+      btn("plan", "Build plan →") +
+      '<p class="tip">Fictional data only · Ctrl or ⌘ + Enter to start</p>',
   );
   prompts.forEach((p, i) =>
     action("preset" + i, () => {

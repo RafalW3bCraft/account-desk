@@ -8,8 +8,8 @@
       content="default-src 'self';connect-src 'none';form-action 'none';base-uri 'none';object-src 'none'"
     />
     <title>Account Desk · Interactive demo</title>
-    <link rel="stylesheet" href="desk.css" />
-    <script type="module" src="desk.js"></script>
+    <link rel="stylesheet" href="desk.css?v=4" />
+    <script type="module" src="desk.js?v=4"></script>
   </head>
   <body>
     <header>
@@ -28,18 +28,26 @@
         >This interactive demo needs JavaScript enabled. The GitHub link above includes setup
         instructions.</noscript
       >
+      <nav id="portfolio" aria-label="Client work queue"></nav>
       <div class="top">
         <div>
           <small>Account workspace</small>
           <h1 id="name">Client onboarding</h1>
         </div>
-        <label
-          >Client
-          <select id="client">
-            <option value="acme">Acme Studio</option>
-            <option value="north">Northline</option>
-          </select></label
-        >
+        <div class="controls">
+          <label for="zone">Time zone</label>
+          <select id="zone">
+            <option value="UTC">UTC</option>
+            <option value="local">My local time</option>
+          </select>
+          <label
+            >Client
+            <select id="client">
+              <option value="acme">Acme Studio</option>
+              <option value="north">Northline</option>
+            </select></label
+          >
+        </div>
       </div>
       <div id="status" role="alert" tabindex="-1"></div>
       <div class="layout">
@@ -47,6 +55,7 @@
           <div id="progress"></div>
           <section id="task" aria-live="polite">Loading your workspace…</section>
           <div id="history"></div>
+          <div id="exports"></div>
         </div>
         <aside>
           <div id="facts"></div>
