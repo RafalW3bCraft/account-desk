@@ -41,6 +41,24 @@ test(
     const cookie = raw.split(";")[0];
     assert.equal((await state("desk_local=" + crypto.randomUUID())).status, 401);
     assert.equal((await state(cookie)).status, 200);
+    const screen = await fetch(root + "/assistant", { headers: { cookie } });
+    assert.equal(screen.status, 200);
+    assert.match(await screen.text(), /NVIDIA NIM API key/);
+    const rpc = (data, origin = root, c = cookie) =>
+      fetch(root + "/api/assistant?client=acme", {
+        method: "POST",
+        headers: { cookie: c, origin, "content-type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    assert.equal((await rpc({ op: "status" }, "https://example.org")).status, 403);
+    assert.equal((await rpc({ op: "status" }, root, "")).status, 401);
+    const info = await (await rpc({ op: "discover" })).json();
+    assert.equal(info.tools.length, 2);
+    const proposal = await (
+      await rpc({ op: "propose", action: "mcp", tool: "get_open_issue", args: {} })
+    ).json();
+    const result = await (await rpc({ op: "approve", id: proposal.id, approved: true })).json();
+    assert.match(result.text, /#42/);
     const db = new DatabaseSync(dbPath);
     db.prepare("UPDATE local_sessions SET expires=0").run();
     db.close();
