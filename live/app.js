@@ -77,11 +77,32 @@ function reset() {
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = "";
 }
+const setupFields = new Set([
+  "nim",
+  "eleven",
+  "voice",
+  "runway",
+  "token",
+  "slackKey",
+  "notionKey",
+]);
+function focusSetup() {
+  const id = location.hash.split("/")[1];
+  if (
+    page !== "connections" ||
+    !setupFields.has(id) ||
+    !access ||
+    busy ||
+    $(id).closest("[hidden]")
+  )
+    return;
+  $(id).focus({ preventScroll: true });
+  $(id).scrollIntoView({ block: "center" });
+}
 function navigate() {
   epoch++;
-  page = Object.hasOwn(pages, location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "assistant";
+  const route = location.hash.slice(1).split("/")[0];
+  page = Object.hasOwn(pages, route) ? route : "assistant";
   for (const k of Object.keys(pages)) $(k).hidden = k !== page;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.hash === "#" + page) a.setAttribute("aria-current", "page");
@@ -91,6 +112,7 @@ function navigate() {
   reset();
   $("heading").focus({ preventScroll: true });
   window.scrollTo(0, 0);
+  focusSetup();
 }
 window.addEventListener("hashchange", navigate);
 let access = null;
@@ -108,6 +130,15 @@ const setup = [
   ["Wellknown", "mcp", "directory"],
   ["Remote MCP", "mcp", "discover"],
 ];
+function githubMcp() {
+  return Boolean(
+    access?.server &&
+      new URL(access.server).origin === "https://api.githubcopilot.com",
+  );
+}
+function hasRemote() {
+  return Boolean(access?.server && access.approvedTools.length);
+}
 function statusFor(name) {
   if (!access) return "Waiting for workspace";
   if (name === "Wellknown") return "Optional · anonymous reads";
@@ -123,7 +154,9 @@ function statusFor(name) {
       ? "Needs server and tools"
       : keys.MCP
         ? "Token in this tab"
-        : "Endpoint configured";
+        : githubMcp()
+          ? "Needs GitHub MCP token"
+          : "Endpoint configured";
   if (name === "GitHub")
     return access.github
       ? access.local
@@ -142,7 +175,55 @@ function statusFor(name) {
     return "Needs destination";
   return keys[name] ? "Key in this tab" : "Add a key below";
 }
+function setupState() {
+  const needsToken = githubMcp() && !keys.MCP;
+  $("remoteCredentials").hidden = !hasRemote();
+  $("remoteSetup").hidden = !hasRemote();
+  $("remoteSetup").textContent = needsToken
+    ? "Add GitHub MCP token"
+    : "Manage remote access";
+  $("discover").hidden = !hasRemote() || needsToken;
+  $("tokenLabel").textContent = githubMcp()
+    ? "GitHub MCP token"
+    : "MCP bearer token, if required";
+  $("remoteHelp").textContent = githubMcp()
+    ? "The built-in tools use your GitHub connection. This separate GitHub server needs its own token. You can prepare a public handoff above without it."
+    : "";
+  $("tokenStatus").textContent = keys.MCP
+    ? lastRead.get("discover") ||
+      "Token in this tab. Discover tools to check access."
+    : githubMcp()
+      ? "Use a read-only GitHub token limited to the repositories you need. Paste just the token, without a Bearer prefix."
+      : "";
+  $("nimStatus").textContent = keys.NVIDIA
+    ? lastRead.get("ask") ||
+      "Key in this tab. Inference access has not been verified."
+    : "No NVIDIA key applied. The public model catalog works without one.";
+  const voiceReady = Boolean(keys.ElevenLabs && val("voice"));
+  $("setupVoice").hidden = voiceReady;
+  $("setupVoice").textContent = keys.ElevenLabs
+    ? "Choose an ElevenLabs voice"
+    : "Set up ElevenLabs";
+  $("setupVoice").href = keys.ElevenLabs
+    ? "#connections/voice"
+    : "#connections/eleven";
+  $("reviewVoice").hidden = !voiceReady;
+  $("setupVideo").hidden = Boolean(keys.Runway);
+  $("reviewVideo").hidden = !keys.Runway;
+  let teamReady = false;
+  for (const name of ["Slack", "Notion"]) {
+    const id = name.toLowerCase(),
+      destination = Boolean(access?.[id]),
+      ready = Boolean(destination && keys[name]);
+    $(id + "Setup").hidden = !destination;
+    $("setup" + name).hidden = !destination || ready;
+    $(id + "Read").hidden = $(id + "Write").hidden = !ready;
+    if (ready) teamReady = true;
+  }
+  $("teamForm").hidden = !teamReady;
+}
 function refreshKeys() {
+  setupState();
   $("status").textContent =
     (access
       ? access.local
@@ -164,7 +245,19 @@ function refreshKeys() {
   $("accessRows").replaceChildren();
   for (const [name, screen, op] of setup) {
     const row = add($("accessRows"), "div", "");
-    add(row, "a", name).href = "#" + screen;
+    const input = {
+      NVIDIA: "nim",
+      ElevenLabs: "eleven",
+      Runway: "runway",
+      "Remote MCP": "token",
+      Slack: "slackKey",
+      Notion: "notionKey",
+    }[name];
+    const target =
+      input &&
+      !$(input).closest("div[hidden]") &&
+      !keys[name === "Remote MCP" ? "MCP" : name];
+    add(row, "a", name).href = target ? "#connections/" + input : "#" + screen;
     add(row, "span", lastRead.get(op) || statusFor(name));
   }
 }
@@ -239,10 +332,42 @@ $("credentials").onsubmit = (e) => {
   if (busy) return;
   if (expires && expires <= Date.now()) return expire();
   reset();
-  let changed = false;
+  const applied = [];
   if (!access?.local && (val("googleToken") || val("githubToken")))
     return notice("Use the signed-in workspace connections.");
   for (const [id, name] of Object.entries(providerKeys)) {
+    const value = val(id);
+    if (!value) continue;
+    if (/\s/.test(value))
+      return notice(
+        "Enter only the " +
+          name +
+          " token or key, without spaces or a Bearer prefix.",
+      );
+    if (/^nvapi-/i.test(value) && name !== "NVIDIA")
+      return notice("Use the NVIDIA field for a NIM key. No changes applied.");
+    if (
+      /^(?:gh[pousr]|github_pat)_/i.test(value) &&
+      name !== "GitHub" &&
+      !(name === "MCP" && githubMcp())
+    )
+      return notice(
+        "Use GitHub credentials only for GitHub or its official MCP server. No changes applied.",
+      );
+    if (
+      name === "MCP" &&
+      githubMcp() &&
+      /^(?:ya29\.|xox[bpar]-|ntn_|sk[-_]|secret_)/i.test(value)
+    )
+      return notice(
+        "This looks like a different provider's key. Use a GitHub token for remote MCP.",
+      );
+  }
+  for (const [id, name] of Object.entries(providerKeys)) {
+    if ($(id).closest("div[hidden]")) {
+      $(id).value = "";
+      continue;
+    }
     if (val(id) && val(id) !== keys[name]) {
       if (keys[name] && name === "ElevenLabs") $("voice").value = "";
       if (keys[name]) {
@@ -251,11 +376,11 @@ $("credentials").onsubmit = (e) => {
       }
       keys[name] = val(id);
       resetCatalog(name);
-      changed = true;
+      applied.push(name);
     }
     $(id).value = "";
   }
-  if (changed) {
+  if (applied.length) {
     clearTimeout(timer);
     expires = Date.now() + 1800000;
     timer = setTimeout(expire, 1800050);
@@ -269,7 +394,11 @@ $("credentials").onsubmit = (e) => {
   }[op];
   if (!provider) {
     notice(
-      "Settings applied to this tab. Access is checked on each provider request.",
+      applied.length
+        ? "Applied in this tab · " +
+            applied.join(", ") +
+            ". Access is checked on each provider request."
+        : "No new keys applied. Existing keys are unchanged.",
     );
     return;
   }
@@ -470,6 +599,11 @@ async function run(fn) {
     busy = false;
     document.body.removeAttribute("aria-busy");
     controls.forEach((n) => (n.disabled = false));
+    if (
+      (fn === refresh || current !== epoch) &&
+      document.activeElement === $("heading")
+    )
+      focusSetup();
   }
 }
 function display(out, title = "Result") {
@@ -952,15 +1086,16 @@ on("letter", (kind) =>
 on("reserve", () =>
   review({ kind: "event", title: val("title"), start: start() }),
 );
-on("generate", (kind) =>
-  review(
-    kind === "voice"
-      ? { kind, voice: val("voice"), text: val("copy") }
-      : { kind: "video", promptText: val("copy") },
-  ),
-);
+on("generate", (kind) => {
+  if (kind === "voice" && keys.ElevenLabs && val("voice"))
+    return review({ kind, voice: val("voice"), text: val("copy") });
+  if (kind === "video" && keys.Runway)
+    return review({ kind, promptText: val("copy") });
+  throw Error("Choose a configured media provider before review.");
+});
 document.addEventListener("input", (e) => {
   if (e.target.id === "onlyOpen") return;
+  if (e.target.id === "voice") setupState();
   dismiss();
   if (
     [
@@ -1052,6 +1187,8 @@ $("discover").onclick = () =>
   run(async () => {
     reset();
     $("toolForm").hidden = true;
+    if (githubMcp() && !keys.MCP)
+      throw Error("Add the separate GitHub MCP token in Connections.");
     const out = await post({ op: "discover", key: service("tool") });
     return () => {
       tools = out.tools;
@@ -1120,21 +1257,18 @@ function render(out, append = false) {
   const targets = [];
   for (const source of ["slack", "notion"]) {
     const target = out[source];
-    $(source + "Read").hidden = $(source + "Write").hidden = !target;
     if (target)
       targets.push(
         (source === "slack" ? "Slack channel " : "Notion page ") + target,
       );
   }
-  $("teamForm").hidden = !targets.length;
   $("teamTargets").textContent =
     targets.join(" · ") ||
-    "Set DESK_SLACK_CHANNEL or DESK_NOTION_PAGE in server configuration to enable team updates.";
+    "The workspace owner must configure a Slack channel or Notion page before you can connect a token.";
   refreshKeys();
   $("endpoint").textContent =
     out.server ||
-    "Set DESK_MCP_URL and DESK_MCP_TOOLS in server configuration to enable an approved endpoint.";
-  $("discover").hidden = !out.server || !out.approvedTools.length;
+    "The workspace owner must configure an HTTPS endpoint and approved tools first.";
   if (out.server)
     $("endpoint").textContent +=
       " · " +

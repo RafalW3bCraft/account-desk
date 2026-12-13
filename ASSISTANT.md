@@ -60,6 +60,14 @@ Each workspace has an assistant shortcut. These shortcuts prepare editable text 
 
 **Assistant history** holds the last 15 successful replies in memory, with their prompts, task, requested model, response time and token count when available. **Reuse prompt** restores the original request with your current model selection. **Follow up** copies a visible excerpt into a new editable prompt. There is no automatic conversation replay. Removing history does not revoke a provider request or delete text copied into other forms. Clearing keys, replacing an existing credential, key expiry or leaving the page clears the assistant history. Use **Clear task & keys** before switching clients. Provider receipts are separate.
 
+## Setup shortcuts
+
+**Add NVIDIA key** opens the private key field. **Apply keys to this tab** identifies which providers changed. The catalog only checks model availability. A reply under **Assistant history** confirms an actual inference response.
+
+**MCP tools** separates the built-in public project tools from the optional remote server. The GitHub plugin connection works independently of the remote GitHub MCP token. For GitHub remote access use a short-lived read-only token limited to the repositories you need. The site adds the Bearer prefix. Use **Discover remote tools** after applying the token. Only the intersection of server tools and the configured allowlist is available.
+
+**Audio & video** links to missing keys and the voice selection before showing review actions. **Team** only accepts credentials for destinations configured by the owner. No provider action is triggered by following a setup link.
+
 ## Provider keys
 
 Open **Connections** and set only the keys you need. Choose **Apply settings**. The active tab keeps the values in memory for 30 minutes from the last key change or until the page closes. Empty fields keep previous values. **Clear keys** clears all in-tab credentials. It does not revoke tokens with issuers or change server environment variables.

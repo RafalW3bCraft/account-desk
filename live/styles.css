@@ -360,3 +360,17 @@ summary {
 #pastRows button {
   margin: 0.25rem;
 }
+
+[hidden] {
+  display: none !important;
+}
+#credentials input:focus {
+  outline: 3px solid #226452;
+  outline-offset: 3px;
+}
+#nimStatus,
+#tokenStatus,
+#remoteHelp {
+  color: #175749;
+  overflow-wrap: anywhere;
+}

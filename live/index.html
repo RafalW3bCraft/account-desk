@@ -43,7 +43,7 @@
                 ><b>Prepare a handoff</b
                 ><span>Public GitHub via MCP · no key</span></a
               >
-              <a href="#connections"
+              <a href="#connections/nim"
                 ><b>Set up your AI</b
                 ><span id="aiState">Choose a model and key</span></a
               >
@@ -78,7 +78,7 @@
                   maxlength="140"
                   list="modelChoices"
                 /><datalist id="modelChoices"></datalist>
-                <a href="#connections">Load the NVIDIA catalog</a>
+                <a href="#connections/nim">Load the NVIDIA catalog</a>
               </div>
               <p id="routeInfo" role="status">Loading model choices…</p>
               <label for="prompt">Brief your assistant</label
@@ -95,7 +95,7 @@
                 them. Inference may use credits.
               </p>
               <button id="askNim" hidden>Ask NVIDIA</button>
-              <a id="addNim" href="#connections">Add NVIDIA key</a>
+              <a id="addNim" href="#connections/nim">Add NVIDIA key</a>
               <details>
                 <summary>Use ChatGPT in the browser</summary>
                 <p>
@@ -225,13 +225,31 @@
                 ElevenLabs converts text to speech. Runway generates a
                 five-second video. Both use credits.
               </p>
-              <button value="voice">Review speech</button>
-              <button value="video">Review video</button>
+              <div class="actions">
+                <a id="setupVoice" href="#connections/eleven"
+                  >Set up ElevenLabs</a
+                >
+                <a id="setupVideo" href="#connections/runway">Set up Runway</a>
+              </div>
+              <button id="reviewVoice" value="voice" hidden>
+                Review speech
+              </button>
+              <button id="reviewVideo" value="video" hidden>
+                Review video
+              </button>
             </form>
           </section>
           <section id="team" hidden>
             <h2>Team updates</h2>
             <p id="teamTargets"></p>
+            <div class="actions">
+              <a id="setupSlack" href="#connections/slackKey" hidden
+                >Add Slack token</a
+              >
+              <a id="setupNotion" href="#connections/notionKey" hidden
+                >Add Notion token</a
+              >
+            </div>
             <div class="actions">
               <button id="slackRead" hidden>Read Slack</button
               ><button id="notionRead" hidden>Read Notion</button>
@@ -302,7 +320,8 @@
             <hr />
             <h2>Remote MCP server</h2>
             <p id="endpoint"></p>
-            <a href="#connections">Manage access</a>
+            <p id="remoteHelp"></p>
+            <a id="remoteSetup" href="#connections/token">Manage access</a>
             <button id="discover" hidden>Discover remote tools</button>
             <form id="toolForm" hidden>
               <label for="tool">Tool</label
@@ -469,6 +488,7 @@
                 autocomplete="new-password"
                 maxlength="3000"
               />
+              <p id="nimStatus" role="status"></p>
               <button value="save">Apply keys to this tab</button>
               <button value="models" class="secondary">
                 Apply keys &amp; list models
@@ -511,31 +531,39 @@
               </p>
               <a href="#media">Go to audio &amp; video</a>
               <hr />
-              <label for="slackKey">Slack bot token</label
-              ><input
-                type="password"
-                id="slackKey"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
-              <label for="notionKey">Notion integration token</label
-              ><input
-                type="password"
-                id="notionKey"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
+              <div id="slackSetup" hidden>
+                <label for="slackKey">Slack bot token</label
+                ><input
+                  type="password"
+                  id="slackKey"
+                  autocomplete="new-password"
+                  maxlength="3000"
+                />
+              </div>
+              <div id="notionSetup" hidden>
+                <label for="notionKey">Notion integration token</label
+                ><input
+                  type="password"
+                  id="notionKey"
+                  autocomplete="new-password"
+                  maxlength="3000"
+                />
+              </div>
               <p id="teamInfo"></p>
               <a href="#team">Go to team updates</a>
               <hr />
-              <label for="token">MCP bearer token, if required</label
-              ><input
-                id="token"
-                type="password"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
+              <div id="remoteCredentials" hidden>
+                <label id="tokenLabel" for="token"
+                  >MCP bearer token, if required</label
+                ><input
+                  id="token"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="3000"
+                />
+              </div>
               <p id="remoteInfo"></p>
+              <p id="tokenStatus" role="status"></p>
               <a href="#mcp">Go to MCP tools</a>
               <p>
                 Blank fields keep existing keys. A provider must accept a

@@ -572,6 +572,39 @@ async function handle(env, ctx, owner, d) {
     const result = await deskRpc(d.message, lookup);
     return result ? json(result) : new Response(null, { status: 202, headers });
   }
+  const remote =
+    d.op === "discover" ||
+    (["review", "approve"].includes(d.op) && d.kind === "tool");
+  const remoteServer = endpoint(env.DESK_MCP_URL);
+  const githubRemote = Boolean(
+    remote &&
+      remoteServer &&
+      new URL(remoteServer).origin === "https://api.githubcopilot.com",
+  );
+  if (githubRemote)
+    check(
+      d.key,
+      "Add a separate GitHub token for the remote MCP server in Connections.",
+    );
+  if (d.key) {
+    const value = keyOf(d);
+    check(
+      !/\s/.test(value),
+      "Enter only the credential without spaces or a Bearer prefix.",
+    );
+    if (/^nvapi-/i.test(value))
+      check(d.op === "ask", "Use a NIM key only with NVIDIA.");
+    if (/^(?:gh[pousr]|github_pat)_/i.test(value))
+      check(
+        d.op === "repo" || githubRemote,
+        "Use GitHub credentials only for GitHub.",
+      );
+    if (githubRemote)
+      check(
+        !/^(?:ya29\.|xox[bpar]-|ntn_|sk[-_]|secret_)/i.test(value),
+        "Use a GitHub token for this remote MCP server.",
+      );
+  }
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
@@ -592,7 +625,7 @@ async function handle(env, ctx, owner, d) {
     }
   }
   const config = {
-    server: endpoint(env.DESK_MCP_URL),
+    server: remoteServer,
     modern: env.DESK_MCP_PROTOCOL === "2026-07-28",
     slack: /^[CG][A-Z0-9]{6,24}$/.test(env.DESK_SLACK_CHANNEL || "")
       ? env.DESK_SLACK_CHANNEL
@@ -722,13 +755,11 @@ async function handle(env, ctx, owner, d) {
       link,
     });
   }
-  const destination =
-    d.op === "discover" ||
-    (["review", "approve"].includes(d.op) && d.kind === "tool")
-      ? config.server
-      : ["slack", "notion"].includes(d.kind)
-        ? config[d.kind]
-        : null;
+  const destination = remote
+    ? config.server
+    : ["slack", "notion"].includes(d.kind)
+      ? config[d.kind]
+      : null;
   if (destination !== null)
     check(
       destination && d.destination === destination,
