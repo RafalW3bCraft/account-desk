@@ -201,9 +201,9 @@ async function connectedPublicActivity(ctx, repository, includeCommits) {
   }
 }
 const half = 1800000;
-async function free(ctx, start, end) {
+async function free(ctx, start, end, calendarId = "primary") {
   const res = await invoke(ctx, "cal", "get_availability", {
-    calendar_ids: ["primary"],
+    calendar_ids: [calendarId],
     time_min: new Date(start).toISOString(),
     time_max: new Date(end).toISOString(),
     response_timezone_str: "UTC",
@@ -420,7 +420,46 @@ async function team(p, token, read) {
       }
     : { id: result.results[0]?.id };
 }
-async function dispatch(p, d, ctx) {
+// Resolve identities from the active connection, never from browser input.
+async function googleIdentity(ctx, service) {
+  check(service === "mail" || service === "cal", "Select Gmail or Calendar.");
+  const missing =
+    service === "mail"
+      ? "Could not verify the Gmail address. Check profile access before reviewing mail."
+      : "Could not verify your primary calendar. Check calendar list access before reviewing an event.";
+  try {
+    if (service === "mail") {
+      const profile = await invoke(ctx, "mail", "get_profile", {});
+      const email = field(profile.email, 254);
+      check(/^[^@\s]+@[^@\s]+$/.test(email), missing);
+      return email;
+    }
+    let cursor;
+    for (let page = 0; page < 3; page++) {
+      const data = await invoke(ctx, "cal", "list_calendars", {
+        max_results: 100,
+        ...(cursor ? { next_page_token: cursor } : {}),
+      });
+      check(Array.isArray(data.calendars), missing);
+      const primary = data.calendars.filter((c) => c?.primary === true);
+      if (primary.length) {
+        check(
+          primary.length === 1 && primary[0].access_role === "owner",
+          missing,
+        );
+        const id = field(primary[0].id, 254);
+        check(/^[^@\s]+@[^@\s]+$/.test(id), missing);
+        return id;
+      }
+      if (!data.next_page_token) break;
+      cursor = field(data.next_page_token, 3000);
+    }
+  } catch (e) {
+    if (e instanceof Consent) throw e;
+  }
+  throw new AssistantError(missing);
+}
+async function dispatch(p, d, ctx, identity) {
   if (p.kind === "slack" || p.kind === "notion")
     return team(p, keyOf(d), false);
   if (p.kind === "tool") {
@@ -484,7 +523,7 @@ async function dispatch(p, d, ctx) {
   }
   if (p.kind === "event") {
     const out = await invoke(ctx, "cal", "create_event", {
-      calendar_id: "primary",
+      calendar_id: identity,
       title: p.title,
       start_time: p.start,
       end_time: p.end,
@@ -502,6 +541,8 @@ async function dispatch(p, d, ctx) {
     "mail",
     p.kind === "send" ? "send_email" : "create_draft",
     {
+      from_address: identity,
+      response_fields: ["id"],
       to: p.to,
       subject: p.subject,
       payload: { mime_type: "text/plain", body: { content: p.body } },
@@ -534,7 +575,7 @@ async function handle(env, ctx, owner, d) {
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
-      ["mail", "free"].includes(d.op) ||
+      ["mail", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
         ["event", "send", "draft"].includes(d.kind));
     if (git || google) {
@@ -756,6 +797,10 @@ async function handle(env, ctx, owner, d) {
           .join("\n") || "No commits returned.",
       link: "https://github.com/" + repo + "/commits",
     });
+  }
+  if (d.op === "identity") {
+    const account = await googleIdentity(ctx, d.service);
+    return json({ result: account });
   }
   if (d.op === "mail") {
     const r = await invoke(ctx, "mail", "search_emails", {
@@ -1016,7 +1061,38 @@ async function handle(env, ctx, owner, d) {
     JSON.stringify(p.kind === "event" ? ["calendar", p.start] : p),
   );
   const key = await hash(d.key || "");
-  const bound = await hash(JSON.stringify([p, key]));
+  // Preserve existing replay locks even when the account changes.
+  const service =
+    p.kind === "event"
+      ? "cal"
+      : ["send", "draft"].includes(p.kind)
+        ? "mail"
+        : null;
+  let expected;
+  if (d.op === "approve") {
+    check(
+      d.approved === true && typeof d.nonce === "string",
+      "Review this action first.",
+    );
+    if (service) {
+      const review = await query(
+        "SELECT receipt FROM live_receipts WHERE owner=? AND fingerprint=? AND nonce=? AND state='review' AND updated>?",
+        owner,
+        fingerprint,
+        d.nonce,
+        now - 300000,
+      ).first();
+      check(
+        review,
+        "Approval expired, changed or was already used. Review again.",
+      );
+      expected = review.receipt;
+    }
+  }
+  const identity = service ? await googleIdentity(ctx, service) : null;
+  const bound = await hash(
+    JSON.stringify(service ? [p, key, identity] : [p, key]),
+  );
   if (d.op === "review") {
     const nonce = crypto.randomUUID();
     await query(
@@ -1038,15 +1114,28 @@ async function handle(env, ctx, owner, d) {
       write.meta.changes,
       "Already attempted. Check receipts and the destination before taking another action.",
     );
-    return json({ review: p, nonce });
+    const review = service
+      ? { [service === "mail" ? "sender" : "calendar account"]: identity, ...p }
+      : p;
+    return json({ review, nonce });
   }
-  check(
-    d.approved === true && typeof d.nonce === "string",
-    "Review this action first.",
-  );
+  if (service)
+    check(
+      bound === expected,
+      "The account or credential changed. Review the action again.",
+    );
   if (p.kind === "event") {
-    const busy = await free(ctx, Date.parse(p.start), Date.parse(p.end));
+    const busy = await free(
+      ctx,
+      Date.parse(p.start),
+      Date.parse(p.end),
+      identity,
+    );
     check(!busy.length, "That time is occupied. Check availability again.");
+    check(
+      Date.parse(p.start) > Date.now(),
+      "Select a future start and review again.",
+    );
   }
   const claim = await query(
     "UPDATE live_receipts SET state='dispatching',updated=?,receipt=NULL WHERE owner=? AND fingerprint=? AND nonce=? AND receipt=? AND state='review' AND updated>?",
@@ -1059,10 +1148,12 @@ async function handle(env, ctx, owner, d) {
   ).run();
   check(
     claim.meta.changes,
-    "Approval changed, expired or was already used. Refresh receipts.",
+    service
+      ? "Account or approval changed, expired or was already used. Check receipts and review the account again."
+      : "Approval changed, expired or was already used. Refresh receipts.",
   );
   try {
-    const out = await dispatch(p, d, ctx);
+    const out = await dispatch(p, d, ctx, identity);
     check(out.ack || out.id, "Provider receipt missing.");
     const saved = await query(
       "UPDATE live_receipts SET state='confirmed',receipt=?,updated=? WHERE owner=? AND fingerprint=? AND state='dispatching'",

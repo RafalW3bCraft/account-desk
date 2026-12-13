@@ -178,7 +178,7 @@
                 required
               ></textarea>
               <p>
-                Gmail will use your connected sender account. Saving a draft and
+                Check the sender address in the review. Saving a draft and
                 sending a message are separate actions.
               </p>
               <button value="draft" class="secondary">Review draft</button>
@@ -205,8 +205,8 @@
               <label for="title">Private event title</label
               ><input id="title" maxlength="160" required />
               <p>
-                Use the selected start time above. Availability is checked again
-                on approval. No guests will be invited.
+                Check the calendar account and time in the review. Availability
+                is checked again on approval. No guests will be invited.
               </p>
               <button>Review event</button>
             </form>
@@ -412,6 +412,17 @@
               >
               <a href="#browser">Open provider sign-in</a>
             </div>
+            <div class="actions">
+              <button id="checkGmail" type="button">Check Gmail sender</button>
+              <button id="checkCalendar" type="button">
+                Check primary calendar
+              </button>
+            </div>
+            <p>
+              Each check reads the account identity without opening messages or
+              events. Review the account again before you approve a draft, send
+              or booking.
+            </p>
             <div id="accessRows" aria-live="polite"></div>
             <hr />
             <h2>Provider keys</h2>

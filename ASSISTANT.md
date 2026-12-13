@@ -20,7 +20,7 @@ In the single-user local edition, you can enter a GitHub read token or a Google 
 | Variable | Purpose |
 | --- | --- |
 | DESK_GITHUB_TOKEN | Optional scoped read token for private repositories. Public activity works without a token where GitHub permits it. |
-| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail search and profile access, compose or send, calendar availability and event creation. Local Gmail search needs a scope that permits queries, such as gmail.readonly. Local sending also reads the sender profile. A Google API key alone cannot authorize a mailbox. |
+| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail search and profile access, compose or send, calendar availability and event creation. Local Gmail search needs a scope that permits queries, such as gmail.readonly. Local drafts and sending require Gmail profile access. The primary calendar check and booking require calendar list read access, such as calendar.calendarlist.readonly, alongside the permissions needed for availability and event creation. A Google API key alone cannot authorize a mailbox. |
 | DESK_OPEN | Set to 1 for browser launch on local startup. |
 | DESK_SLACK_CHANNEL | Slack channel ID authorized for reads and posts. |
 | DESK_NOTION_PAGE | Notion page UUID shared with the integration. |
@@ -39,6 +39,12 @@ Both built-in tools take one string argument named `repository` in `owner/name` 
 - On Sites, use the private Account Desk app in ChatGPT with the same signed-in owner account. If available, choose **Plugins → Personal → Created by you** to install or connect it. The hosted endpoint is `POST /mcp`. The app itself calls the same handler from its signed-in origin. The local web endpoint requires the local session and origin. Prefer stdio for local clients.
 - In **MCP tools**, expand **Explore the Wellknown directory** to request anonymous public statistics or search by capability. This calls only `index_stats` and `search_agents` at [Wellknown](https://wellknown.network/docs/mcp). No private key or repository information is attached. Directory listings do not grant access and no listed service is installed automatically.
 - A separate administrator-configured server uses **Discover remote tools**. Review tool arguments and destination before approval. Even a read tool on that server goes through the same one-use approval ledger, so an identical call stays locked after dispatch.
+
+## Confirm your Google accounts
+
+Under **Connections**, choose **Check Gmail sender** or **Check primary calendar**. Each reads only the identity needed for that service. These identities can differ. Apply any new local access token first. Check the address in the approval panel each time.
+
+For drafts, sends and private events, the server reads the account at review and again before claiming approval. A change prevents dispatch under that approval. The server binds the address into the approval hash without adding an address column to the ledger. Existing duplicate protections remain in place across account changes. Calendar creation targets the identified primary calendar by ID. Gmail uses the active sender connection, so avoid reconnecting during a send. An unavailable identity blocks the write. Refresh receipts and verify any previous attempt before proceeding.
 
 ## Choose a model and revisit a reply
 

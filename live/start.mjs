@@ -71,17 +71,36 @@ async function execute(method, a, token) {
     };
   }
   if (!token) throw Error("Google not configured.");
+  if (method === "get_profile") {
+    const profile = await call(mail + "/profile?fields=emailAddress", token);
+    return { email: profile.emailAddress };
+  }
+  if (method === "list_calendars") {
+    // Only the primary identity is needed by the private approval flow.
+    const entry = await call(
+      calendar + "/users/me/calendarList/primary?fields=id,primary,accessRole",
+      token,
+    );
+    return {
+      calendars: [
+        { id: entry.id, primary: entry.primary, access_role: entry.accessRole },
+      ],
+    };
+  }
   if (method === "get_availability") {
     const data = await call(calendar + "/freeBusy", token, {
       timeMin: a.time_min,
       timeMax: a.time_max,
-      items: [{ id: "primary" }],
+      items: [{ id: a.calendar_ids[0] }],
     });
-    return { calendars: [data.calendars.primary] };
+    return { calendars: [data.calendars[a.calendar_ids[0]]] };
   }
   if (method === "create_event") {
     return call(
-      calendar + "/calendars/primary/events?sendUpdates=none",
+      calendar +
+        "/calendars/" +
+        encodeURIComponent(a.calendar_id) +
+        "/events?sendUpdates=none",
       token,
       {
         summary: a.title,
@@ -116,7 +135,9 @@ async function execute(method, a, token) {
     return { emails };
   }
   if (method === "create_draft" || method === "send_email") {
-    const mailbox = await call(mail + "/profile", token);
+    const mailbox = await call(mail + "/profile?fields=emailAddress", token);
+    if (mailbox.emailAddress !== a.from_address)
+      throw Error("Sender account changed.");
     if (!/^[a-z0-9_.+%-]+@[a-z0-9.-]+$/i.test(mailbox.emailAddress))
       throw Error("Account unavailable.");
     const parts = [];

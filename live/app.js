@@ -387,7 +387,7 @@ async function post(data) {
   if (access?.local) {
     if (data.op === "repo" && keys.GitHub) data.key = key("GitHub");
     if (
-      (["mail", "free"].includes(data.op) ||
+      (["mail", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
           ["event", "send", "draft"].includes(data.kind))) &&
       keys.Google
@@ -538,6 +538,17 @@ async function read(data, label) {
       $("taskState").textContent = "GitHub · " + data.repo;
   };
 }
+for (const [id, service, title] of [
+  ["checkGmail", "mail", "Gmail sender"],
+  ["checkCalendar", "cal", "Primary calendar"],
+])
+  $(id).onclick = () => {
+    if (busy) return;
+    reset();
+    if (val("googleToken"))
+      return notice("Apply the new Google token before checking the account.");
+    run(() => read({ op: "identity", service }, title));
+  };
 on("activity", () =>
   read(
     { op: "repo", repo: val("repository") },
@@ -954,6 +965,7 @@ document.addEventListener("input", (e) => {
   if (
     [
       "repository",
+      "googleToken",
       "publicRepo",
       "capability",
       "query",
