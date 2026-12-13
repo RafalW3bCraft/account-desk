@@ -76,12 +76,27 @@ class Consent extends Error {}
 async function invoke(ctx, key, method, args) {
   const binding = ctx?.props?.CONNECTORS;
   check(binding, "This connection requires the signed-in workspace.");
-  const raw = await binding.invoke(connectors[key], method, args);
+  let raw;
+  try {
+    raw = await binding.invoke(connectors[key], method, args);
+  } catch {
+    throw new AssistantError("Workspace connection unavailable.");
+  }
   if (raw?.status === "reauthentication_required") throw new Consent();
-  check(
-    raw?.status === "success" && !raw.result?.isError,
-    "Provider could not confirm this operation. Check account permissions.",
-  );
+  if (raw?.status !== "success" || raw.result?.isError) {
+    const reason = new Map([
+      ["permission_denied", "Access denied by workspace or provider."],
+      ["not_connected", "Account connection unavailable."],
+      ["rate_limited", "Connection rate limit reached."],
+      ["invalid_arguments", "Provider could not accept the request."],
+      ["tool_not_found", "This action is unavailable on the connection."],
+      ["success", "Provider returned an action error."],
+    ]).get(raw?.status);
+    throw new AssistantError(
+      reason ||
+        "Provider could not confirm this operation. Check account permissions.",
+    );
+  }
   if (raw.result?.structuredContent != null)
     return raw.result.structuredContent;
   for (const p of raw.result?.content || [])
@@ -91,6 +106,99 @@ async function invoke(ctx, key, method, args) {
       } catch {}
     }
   throw new AssistantError("The provider did not return a readable result.");
+}
+// Only called after a rate limit on the public endpoint. The tool can never
+// select a connector, supply a search query, or pass arbitrary provider output.
+async function connectedPublicActivity(ctx, repository, includeCommits) {
+  const denied =
+    "Could not verify public repository identity and access. No connected activity was returned.";
+  const scope = repository.toLowerCase();
+  let stage = "Repository check";
+  async function publicId() {
+    const found = await invoke(ctx, "git", "search_repositories", {
+      query: "repo:" + repository + " is:public",
+      per_page: 1,
+    });
+    const repo = found.repositories?.[0];
+    const id = Number(repo?.id);
+    check(
+      repo?.visibility === "public" &&
+        repo.repository_full_name?.toLowerCase() === scope &&
+        Number.isSafeInteger(id) &&
+        id > 0,
+      denied,
+    );
+    return id;
+  }
+  try {
+    const id = await publicId();
+    stage = "Activity lookup";
+    const [issueData, commitData] = await Promise.all([
+      invoke(ctx, "git", "search_issues", {
+        query: "is:public is:issue",
+        repository_id: id,
+        sort: "created",
+        order: "desc",
+        state: "open",
+        topn: 20,
+      }),
+      includeCommits
+        ? invoke(ctx, "git", "search_commits", {
+            query: "",
+            repository_id: id,
+            sort: "committer-date",
+            order: "desc",
+            topn: 5,
+          })
+        : null,
+    ]);
+    check(
+      Array.isArray(issueData.issues) &&
+        (!includeCommits || Array.isArray(commitData?.commits)),
+      denied,
+    );
+    const items = issueData.issues.slice(0, 20).map((issue) => {
+      const url = String(
+        issue.html_url || issue.display_url || "",
+      ).toLowerCase();
+      check(
+        Number.isSafeInteger(issue.number) &&
+          url === "https://github.com/" + scope + "/issues/" + issue.number &&
+          typeof issue.title === "string",
+        denied,
+      );
+      return {
+        number: issue.number,
+        title: issue.title,
+        labels: issue.labels,
+        assignees: issue.assignees,
+      };
+    });
+    const changes = includeCommits
+      ? commitData.commits.slice(0, 5).map((commit) => {
+          check(
+            commit.repository_full_name?.toLowerCase() === scope &&
+              /^[0-9a-f]{40}$/.test(commit.sha) &&
+              typeof commit.message === "string",
+            denied,
+          );
+          return { sha: commit.sha, commit: { message: commit.message } };
+        })
+      : null;
+    stage = "Final repository check";
+    check((await publicId()) === id, denied);
+    return [items, changes];
+  } catch (err) {
+    if (err instanceof Consent)
+      throw new AssistantError(
+        "Reconnect GitHub from the signed-in workspace.",
+      );
+    throw new AssistantError(
+      stage +
+        " failed. " +
+        (err instanceof AssistantError ? err.message : denied),
+    );
+  }
 }
 const half = 1800000;
 async function free(ctx, start, end) {
@@ -243,7 +351,7 @@ async function team(p, token, read) {
           ],
         }),
   });
-  const result = await response.json();
+  const result = await payload(response);
   check(Array.isArray(result.results), "Notion did not confirm the request.");
   return read
     ? {
@@ -360,7 +468,12 @@ async function handle(env, ctx, owner, d) {
   if (!count.meta.changes)
     return json({ error: "Too many requests. Wait a minute." }, 429);
   if (d.op === "builtin") {
-    const result = await deskRpc(d.message);
+    const lookup =
+      !env.DESK_LOCAL && ctx?.props?.CONNECTORS
+        ? (repo, includeCommits) =>
+            connectedPublicActivity(ctx, repo, includeCommits)
+        : undefined;
+    const result = await deskRpc(d.message, lookup);
     return result ? json(result) : new Response(null, { status: 202, headers });
   }
   if (env.DESK_LOCAL === true && d.key) {

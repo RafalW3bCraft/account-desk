@@ -1,21 +1,59 @@
 const version = "2025-06-18";
 export class AssistantError extends Error {}
+export class RateLimited extends AssistantError {}
 export function check(condition, message) {
   if (!condition) throw new AssistantError(message);
 }
 export async function request(http, url, options = {}) {
-  const r = await http(url, {
-    ...options,
-    redirect: "error",
-    signal: options.signal || AbortSignal.timeout(30000),
-  });
-  check(
-    r.ok,
-    r.status === 401 || r.status === 403
-      ? "Connection needs a valid key or permission."
-      : "Provider did not confirm the request. Check the destination first.",
-  );
-  return r;
+  let r;
+  try {
+    // Manual mode works across Worker compatibility dates. Reject every
+    // non-2xx response before reading data, including all redirect targets.
+    r = await http(url, {
+      ...options,
+      redirect: "manual",
+      signal: options.signal || AbortSignal.timeout(30000),
+    });
+  } catch (err) {
+    throw new AssistantError(
+      err?.name === "TimeoutError" || err?.name === "AbortError"
+        ? "The provider request timed out."
+        : "The server could not reach the provider.",
+    );
+  }
+  if (r.ok) return r;
+  const limited =
+    r.status === 429 ||
+    (r.status === 403 &&
+      (r.headers.get("x-ratelimit-remaining") === "0" ||
+        r.headers.has("retry-after")));
+  if (r.body) await r.body.cancel().catch(() => {});
+  if (limited) {
+    const delay = Number(r.headers.get("retry-after"));
+    const reset = Number(r.headers.get("x-ratelimit-reset"));
+    const now = Date.now();
+    const at = delay > 0 ? now + delay * 1000 : reset * 1000;
+    const retry =
+      at > now && at - now <= 86400000
+        ? " Try again after " +
+          new Date(at).toISOString().slice(0, 19).replace("T", " ") +
+          " UTC."
+        : " Wait before requesting another read.";
+    throw new RateLimited("Provider rate limit reached." + retry);
+  }
+  if (r.status >= 300 && r.status < 400)
+    throw new AssistantError(
+      "Provider redirected the request. Check the original destination.",
+    );
+  if (r.status === 404)
+    throw new AssistantError(
+      "Resource unavailable. Check the name and account access.",
+    );
+  if (r.status === 401 || r.status === 403)
+    throw new AssistantError(
+      "Provider denied access. Check the connection and permissions.",
+    );
+  throw new AssistantError("Provider request failed (HTTP " + r.status + ").");
 }
 export async function payload(res, id) {
   const events = res.headers.get("content-type")?.includes("text/event-stream");
@@ -196,7 +234,7 @@ export async function mcp(
       await http(url, {
         method: "DELETE",
         headers,
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(3000),
       })
         .then((r) => r.body?.cancel())

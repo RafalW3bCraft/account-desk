@@ -998,7 +998,9 @@ on("basicTools", async (name) => {
       " read-only tools · " +
       name +
       " · " +
-      when(data.retrievedAt);
+      when(data.retrievedAt) +
+      " · " +
+      data.source;
     const lines = [];
     if (data.nextStep) lines.push(data.nextStep, "");
     if (data.commits)
