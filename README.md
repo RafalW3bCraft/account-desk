@@ -1,3 +1,11 @@
+# Account Desk · Dark Factory preparation
+
+**[Open the BAND setup and verification guide](FACTORY.md)** · [Planner](mandates/planner.md) · [Builder](mandates/builder.md) · [Checker](mandates/checker.md)
+
+This branch contains pre-event setup. The section below describes the pre-existing Account Desk application. The event solution and its run evidence are pending.
+
+---
+
 # Account Desk
 
 Prepare a handoff from recent GitHub changes, review the evidence, then follow through on email and calendar commitments. The operator chooses what leaves each account.
