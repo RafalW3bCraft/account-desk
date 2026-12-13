@@ -11,6 +11,8 @@ The public GitHub handoff accepts no secrets. In your own workspace, choose **Co
 3. Choose **Browser** to sign in or register directly with the provider in another tab. Account Desk cannot see your passwords, complete verification challenges or tell whether you finished. Return to the relevant tool to request real data.
 4. Use **Clear task & keys** before switching clients. Save work you need first. This clears unsaved form contents and keys in this tab. The account-level receipt history stays available. Use separate deployments or operating profiles for independent operators.
 
+Account Desk blocks recognizable Google, GitHub, NVIDIA, Slack and Notion tokens in mismatched provider fields. Use a separate GitHub token for the official GitHub MCP endpoint. A custom MCP endpoint needs its own scoped credential. Opaque keys can look alike, so verify the destination before applying any settings. If a credential was exposed, revoke it at the provider and replace it privately.
+
 ## Choose an environment
 
 The hosted workspace requires ChatGPT sign-in and authorization for the selected tools. Gmail and Calendar use the signed-in visitor’s accounts. Verify the active account before approving an action. A provider login tab alone does not grant access.

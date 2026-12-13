@@ -3,17 +3,20 @@ const read = (name) => readFile("live/" + name, "utf8");
 const files = {};
 for (const [path, name, type] of [
   ["/", "index.html", "text/html"],
+  ["/credentials.js", "credentials.js", "text/javascript"],
   ["/app.js", "app.js", "text/javascript"],
   ["/styles.css", "styles.css", "text/css"],
 ]) {
   files[path] = [await read(name), type + "; charset=utf-8"];
 }
 const internal =
-  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp)\.js";$/gm;
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|credentials)\.js";$/gm;
 const bundle =
   "const files=" +
   JSON.stringify(files) +
   ";\n" +
+  (await read("credentials.js")).replace(/^export /gm, "") +
+  "\n" +
   (await read("providers.js")).replace(/^export /gm, "") +
   "\n" +
   (await read("mcp.js")).replace(internal, "").replace(/^export /gm, "") +

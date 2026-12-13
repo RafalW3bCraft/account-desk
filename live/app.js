@@ -1,3 +1,4 @@
+import { credentialProblem, credentialInText } from "./credentials.js";
 const $ = (id) => document.getElementById(id);
 const val = (id) => $(id).value.trim();
 const pages = {
@@ -338,30 +339,14 @@ $("credentials").onsubmit = (e) => {
   for (const [id, name] of Object.entries(providerKeys)) {
     const value = val(id);
     if (!value) continue;
-    if (/\s/.test(value))
-      return notice(
-        "Enter only the " +
-          name +
-          " token or key, without spaces or a Bearer prefix.",
-      );
-    if (/^nvapi-/i.test(value) && name !== "NVIDIA")
-      return notice("Use the NVIDIA field for a NIM key. No changes applied.");
-    if (
-      /^(?:gh[pousr]|github_pat)_/i.test(value) &&
-      name !== "GitHub" &&
-      !(name === "MCP" && githubMcp())
-    )
-      return notice(
-        "Use GitHub credentials only for GitHub or its official MCP server. No changes applied.",
-      );
-    if (
-      name === "MCP" &&
-      githubMcp() &&
-      /^(?:ya29\.|xox[bpar]-|ntn_|sk[-_]|secret_)/i.test(value)
-    )
-      return notice(
-        "This looks like a different provider's key. Use a GitHub token for remote MCP.",
-      );
+    const problem = credentialProblem(
+      value,
+      name === "MCP" && githubMcp() ? "GitHub" : name,
+    );
+    if (problem) {
+      $(id).focus();
+      return notice(problem + " No changes applied.");
+    }
   }
   for (const [id, name] of Object.entries(providerKeys)) {
     if ($(id).closest("div[hidden]")) {
@@ -483,9 +468,7 @@ for (const id of ["providers", "links"])
 function ensureSafe(payload, credential) {
   const serialized = JSON.stringify(payload);
   if (
-    /(?:nvapi-|wk_live_|ya29\.|(?:gh[pousr]|github_pat)_[a-z0-9_]{15,}|sk-[a-z0-9_-]{12,}|xox[bpar]-|Bearer\s+[a-z0-9._-]{8,})/i.test(
-      serialized,
-    ) ||
+    credentialInText.test(serialized) ||
     [
       ...Object.values(keys),
       ...Object.keys(providerKeys).map(val),

@@ -1,3 +1,4 @@
+import { credentialProblem } from "./credentials.js";
 import "./build.mjs";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
@@ -188,6 +189,11 @@ function localConnection(provider, override) {
         (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
       if (service === "google" && !token)
         return { status: "reauthentication_required" };
+      if (
+        token &&
+        credentialProblem(token, service === "github" ? "GitHub" : "Google")
+      )
+        throw Error("Check the credential for the selected account.");
       const structuredContent = await execute(method, args, token);
       return { status: "success", result: { structuredContent } };
     },

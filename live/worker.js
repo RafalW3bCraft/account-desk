@@ -1,4 +1,5 @@
 /* global files */
+import { credentialProblem, credentialInText } from "./credentials.js";
 import { deskRpc } from "./mcp.js";
 import {
   api,
@@ -223,7 +224,7 @@ async function free(ctx, start, end, calendarId = "primary") {
 const runway = "https://api.dev.runwayml.com/v1";
 const runHeaders = { "X-Runway-Version": "2024-11-06" };
 const sensitiveForAI =
-  /nvapi-|wk_live_|ya29\.|(?:gh[pousr]|github_pat)_[a-z0-9_]{15,}|sk-[\w-]{12,}|xox[bpar]-|Bearer\s+|(?:one.time (?:code|password)|verification code|security code|passcode|otp)\D{0,25}\d{4,8}\b|\b\d{4,8}\b.{0,24}(?:verification code|one.time password|passcode|otp)\b|[?&](?:access_token|refresh_token|id_token|code|api_key|token)=[^\s&]{6,}/i;
+  /nvapi-|wk_live_|ya29\.|(?:gh[pousr]|github_pat)_[a-z0-9_]{15,}|\bsk-[\w-]{12,}|xox[bpar]-|Bearer\s+|(?:one.time (?:code|password)|verification code|security code|passcode|otp)\D{0,25}\d{4,8}\b|\b\d{4,8}\b.{0,24}(?:verification code|one.time password|passcode|otp)\b|[?&](?:access_token|refresh_token|id_token|code|api_key|token)=[^\s&]{6,}/i;
 const lightning = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const bolt = "nvidia/nemotron-3.5-bolt-e4b";
 const superVL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
@@ -572,6 +573,12 @@ async function handle(env, ctx, owner, d) {
     const result = await deskRpc(d.message, lookup);
     return result ? json(result) : new Response(null, { status: 202, headers });
   }
+  const details = { ...d };
+  delete details.key;
+  check(
+    !credentialInText.test(JSON.stringify(details)),
+    "Remove credentials from the request.",
+  );
   const remote =
     d.op === "discover" ||
     (["review", "approve"].includes(d.op) && d.kind === "tool");
@@ -586,43 +593,34 @@ async function handle(env, ctx, owner, d) {
       d.key,
       "Add a separate GitHub token for the remote MCP server in Connections.",
     );
+  const git = d.op === "repo";
+  const google =
+    ["mail", "free", "identity"].includes(d.op) ||
+    (["review", "approve"].includes(d.op) &&
+      ["event", "send", "draft"].includes(d.kind));
   if (d.key) {
-    const value = keyOf(d);
-    check(
-      !/\s/.test(value),
-      "Enter only the credential without spaces or a Bearer prefix.",
-    );
-    if (/^nvapi-/i.test(value))
-      check(d.op === "ask", "Use a NIM key only with NVIDIA.");
-    if (/^(?:gh[pousr]|github_pat)_/i.test(value))
-      check(
-        d.op === "repo" || githubRemote,
-        "Use GitHub credentials only for GitHub.",
-      );
-    if (githubRemote)
-      check(
-        !/^(?:ya29\.|xox[bpar]-|ntn_|sk[-_]|secret_)/i.test(value),
-        "Use a GitHub token for this remote MCP server.",
-      );
-  }
-  if (env.DESK_LOCAL === true && d.key) {
-    const git = d.op === "repo";
-    const google =
-      ["mail", "free", "identity"].includes(d.op) ||
-      (["review", "approve"].includes(d.op) &&
-        ["event", "send", "draft"].includes(d.kind));
-    if (git || google) {
-      const credential = keyOf(d);
-      check(!/\s/.test(credential), "Enter the access token only.");
-      ctx = {
-        props: {
-          CONNECTORS: ctx.props.localConnection(
-            git ? "github" : "google",
-            credential,
-          ),
-        },
-      };
+    let destination;
+    if (remote) destination = githubRemote ? "GitHub" : "MCP";
+    else if (git) destination = "GitHub";
+    else if (google) destination = "Google";
+    else if (d.op === "ask") destination = "NVIDIA";
+    else if (["team", "review", "approve"].includes(d.op)) {
+      if (d.kind === "slack") destination = "Slack";
+      if (d.kind === "notion") destination = "Notion";
     }
+    const problem = credentialProblem(keyOf(d), destination);
+    check(!problem, problem);
+  }
+  if (env.DESK_LOCAL === true && d.key && (git || google)) {
+    const credential = keyOf(d);
+    ctx = {
+      props: {
+        CONNECTORS: ctx.props.localConnection(
+          git ? "github" : "google",
+          credential,
+        ),
+      },
+    };
   }
   const config = {
     server: remoteServer,
@@ -1047,7 +1045,9 @@ async function handle(env, ctx, owner, d) {
       "NVIDIA returned no message.",
     );
     check(
-      !raw.includes(secret) && !sensitiveForAI.test(raw),
+      !raw.includes(secret) &&
+        !sensitiveForAI.test(raw) &&
+        !credentialInText.test(raw),
       "The answer may contain sensitive information and was withheld.",
     );
     let m;
