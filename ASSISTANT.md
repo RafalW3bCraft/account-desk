@@ -40,11 +40,25 @@ Both built-in tools take one string argument named `repository` in `owner/name` 
 - In **MCP tools**, expand **Explore the Wellknown directory** to request anonymous public statistics or search by capability. This calls only `index_stats` and `search_agents` at [Wellknown](https://wellknown.network/docs/mcp). No private key or repository information is attached. Directory listings do not grant access and no listed service is installed automatically.
 - A separate administrator-configured server uses **Discover remote tools**. Review tool arguments and destination before approval. Even a read tool on that server goes through the same one-use approval ledger, so an identical call stays locked after dispatch.
 
+## Choose a model and revisit a reply
+
+**Auto by task** uses these recommendations. The screen shows the exact model before you ask. Choose a specific model to override the recommendation across tasks, or select **Other hosted chat model** to enter a hosted chat ID. Check support, pricing and your access before asking. Account Desk never retries with a different model.
+
+| Task | NVIDIA hosted model |
+| --- | --- |
+| General assistance, client briefing, drafts and scripts | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| Triage and short rewrites | `nvidia/nemotron-3.5-bolt-e4b` |
+| Scheduling, project and tool review | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+
+Each workspace has an assistant shortcut. These shortcuts prepare editable text locally. For example, **Compare available times** copies the free slots into the prompt, while **Improve this email** uses the subject and body without copying the recipient field. Inspect text for private data, account links and codes. The provider receives task instructions and your reviewed prompt when you click **Ask NVIDIA**. Opening a suggested destination cannot approve an action. Confirm the destination, content and account separately.
+
+**Assistant history** holds the last 15 successful replies in memory, with their prompts, task, requested model, response time and token count when available. **Reuse prompt** restores the original request with your current model selection. **Follow up** copies a visible excerpt into a new editable prompt. There is no automatic conversation replay. Removing history does not revoke a provider request or delete text copied into other forms. Clearing keys, replacing an existing credential, key expiry or leaving the page clears the assistant history. Use **Clear task & keys** before switching clients. Provider receipts are separate.
+
 ## Provider keys
 
 Open **Connections** and set only the keys you need. Choose **Apply settings**. The active tab keeps the values in memory for 30 minutes from the last key change or until the page closes. Empty fields keep previous values. **Clear keys** clears all in-tab credentials. It does not revoke tokens with issuers or change server environment variables.
 
-- NVIDIA NIM uses a hosted chat model ID. **Apply keys & list models** fetches the catalog. A listed ID does not prove inference access. Review the prompt and click **Ask NVIDIA**. Requests may use inference credits.
+- NVIDIA NIM uses a hosted chat model ID. **Apply keys & list models** applies entered keys to the tab and fetches the public catalog without a key. The catalog can include non-chat models. A listed ID does not prove inference access. Review the prompt and click **Ask NVIDIA**. Requests may use inference credits.
 - ElevenLabs needs a speech key and a voice ID. **Apply keys & find voices** requests the first 50 voices. Runway needs an API key. **Apply keys & read balance** requests the organization balance. These reads may need additional read permissions. Generation can incur charges. A video receipt means the job was accepted. Use **Video status** to check completion.
 - Slack and Notion need a bot token or integration token plus the configured server destinations. Access depends on provider permissions.
 - Discover MCP tools after configuring the endpoint. Check the selected tool, schema and JSON parameters before confirming. Keep credentials out of arguments.

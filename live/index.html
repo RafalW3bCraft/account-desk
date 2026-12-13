@@ -57,7 +57,30 @@
               ><a href="#calendar">Find a free time</a
               ><a href="#mail">Find an email</a>
             </div>
-            <form id="ask">
+            <form id="ask" autocomplete="off">
+              <div class="route">
+                <div>
+                  <label for="purpose">Task</label
+                  ><select id="purpose" required></select>
+                </div>
+                <div>
+                  <label for="model">NVIDIA model</label
+                  ><select id="model">
+                    <option value="auto">Auto by task</option>
+                    <option value="custom">Other hosted chat model</option>
+                  </select>
+                </div>
+              </div>
+              <div id="otherModel" hidden>
+                <label for="customModel">Hosted chat model ID</label
+                ><input
+                  id="customModel"
+                  maxlength="140"
+                  list="modelChoices"
+                /><datalist id="modelChoices"></datalist>
+                <a href="#connections">Load the NVIDIA catalog</a>
+              </div>
+              <p id="routeInfo" role="status">Loading model choices…</p>
               <label for="prompt">Brief your assistant</label
               ><textarea
                 id="prompt"
@@ -67,10 +90,11 @@
                 placeholder="Describe your goal or paste the details you want to share."
               ></textarea>
               <p>
-                Only the text above goes to NVIDIA. Remove sensitive details.
-                Inference may use credits.
+                NVIDIA receives this prompt and task instructions. Remove
+                sensitive details. Earlier replies are only included if you add
+                them. Inference may use credits.
               </p>
-              <button id="askNim">Ask NVIDIA</button>
+              <button id="askNim" hidden>Ask NVIDIA</button>
               <a id="addNim" href="#connections">Add NVIDIA key</a>
               <details>
                 <summary>Use ChatGPT in the browser</summary>
@@ -91,6 +115,18 @@
                 >
               </details>
             </form>
+            <details id="past">
+              <summary id="pastCount">Assistant history</summary>
+              <p>
+                Last 15 replies in this tab only. Clearing keys, switching
+                credentials, expiry or leaving the page clears history. Clear
+                task &amp; keys before changing clients.
+              </p>
+              <button class="secondary" id="erasePast" hidden>
+                Clear history
+              </button>
+              <div id="pastRows"></div>
+            </details>
           </section>
           <section id="repo" hidden>
             <h2>Recent commits</h2>
@@ -387,7 +423,7 @@
             <form id="credentials" autocomplete="off">
               <button value="save">Apply settings</button>
               <button id="clear" type="button" class="secondary">
-                Clear keys
+                Clear keys &amp; assistant history
               </button>
               <div id="localTokens" hidden>
                 <label for="githubToken">GitHub read token for this tab</label>
@@ -422,20 +458,13 @@
                 autocomplete="new-password"
                 maxlength="3000"
               />
-              <label for="model">NVIDIA hosted chat model</label
-              ><input
-                id="model"
-                list="modelChoices"
-                maxlength="140"
-                value="meta/llama-3.3-70b-instruct"
-              />
-              <datalist id="modelChoices"></datalist>
+              <button value="save">Apply keys to this tab</button>
               <button value="models" class="secondary">
                 Apply keys &amp; list models
               </button>
               <p id="modelInfo">
-                Select a chat model or enter its ID. Listing the catalog does
-                not start inference.
+                The public catalog needs no key. Choose a model in Assistant.
+                Listing models does not start inference.
               </p>
               <a href="#assistant">Go to assistant</a>
               <hr />

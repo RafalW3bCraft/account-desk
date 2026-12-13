@@ -334,3 +334,29 @@ summary {
   border-radius: 0.5rem;
   padding: 1rem;
 }
+
+.route {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 1rem;
+}
+.route select {
+  padding-right: 2rem;
+}
+#routeInfo {
+  color: #175749;
+  font-size: 0.94rem;
+  overflow-wrap: anywhere;
+}
+#pastRows details {
+  border-top: 1px solid #b8cfc5;
+  padding-top: 0.8rem;
+  overflow-wrap: anywhere;
+}
+#pastRows pre {
+  max-height: 18rem;
+  overflow: auto;
+}
+#pastRows button {
+  margin: 0.25rem;
+}
