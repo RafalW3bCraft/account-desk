@@ -8,13 +8,18 @@ for (const [path, name, type] of [
 ]) {
   files[path] = [await read(name), type + "; charset=utf-8"];
 }
+const internal =
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp)\.js";$/gm;
 const bundle =
   "const files=" +
   JSON.stringify(files) +
   ";\n" +
   (await read("providers.js")).replace(/^export /gm, "") +
   "\n" +
-  (await read("worker.js")).replace(/^import .*;$/gm, "");
+  (await read("mcp.js")).replace(internal, "").replace(/^export /gm, "") +
+  "\n" +
+  (await read("worker.js")).replace(internal, "");
+if (/^import\s/m.test(bundle)) throw new Error("Unexpected Worker import");
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist/server", { recursive: true });
 await mkdir("dist/.openai", { recursive: true });

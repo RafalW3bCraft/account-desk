@@ -2,31 +2,50 @@
 
 Start with the public GitHub handoff or run `npm start` using Node.js 22.13 or newer. Open http://127.0.0.1:5173/ on the same computer.
 
+## Find your setup
+
+The public GitHub handoff accepts no secrets. In your own workspace, choose **Connections**. A configured key only indicates that the tab has a value. A time beside a provider identifies the most recent successful read or reply in this tab. A provider can still deny other operations.
+
+1. Open **MCP tools** and enter a public repository. Choose **Prepare handoff** for commits and issues or **Prioritize issues** for the issue list. No additional server or key is needed.
+2. Choose **Prepare a briefing** on a result. Review the text and remove any private information. Use your own **NVIDIA NIM** key in Connections to ask for actionable steps, or copy the prompt and manually paste it into ChatGPT if appropriate. Opening ChatGPT does not send the prompt.
+3. Choose **Browser** to sign in or register directly with the provider in another tab. Account Desk cannot see your passwords, complete verification challenges or tell whether you finished. Return to the relevant tool to request real data.
+4. Use **Clear task & keys** before switching clients. Save work you need first. This clears unsaved form contents and keys in this tab. The account-level receipt history stays available. Use separate deployments or operating profiles for independent operators.
+
 ## Choose an environment
 
 The hosted workspace requires ChatGPT sign-in and authorization for the selected tools. Gmail and Calendar use the signed-in visitor’s accounts. Verify the active account before approving an action. A provider login tab alone does not grant access.
 
-In the single-user local edition, supply runtime settings through your operating system or a secret manager before startup. Restart after changing settings. Avoid putting credentials in command history, source files, screenshots or chat. There is no automatic token renewal.
+In the single-user local edition, you can enter a GitHub read token or a Google OAuth access token in **Connections**. While set, a tab token takes precedence over the matching local server setting. Clearing it or expiry restores the server default. Verify the account before continuing. Supply server defaults through your operating system or a secret manager before startup. Restart after changing settings. Avoid putting credentials in command history, source files, screenshots or chat. There is no automatic token renewal.
 
 | Variable | Purpose |
 | --- | --- |
 | DESK_GITHUB_TOKEN | Optional scoped read token for private repositories. Public activity works without a token where GitHub permits it. |
-| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail metadata and search, compose or send, calendar availability and event creation. A Google API key alone cannot authorize a mailbox. |
+| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail search and profile access, compose or send, calendar availability and event creation. Local Gmail search needs a scope that permits queries, such as gmail.readonly. Local sending also reads the sender profile. A Google API key alone cannot authorize a mailbox. |
 | DESK_OPEN | Set to 1 for browser launch on local startup. |
 | DESK_SLACK_CHANNEL | Slack channel ID authorized for reads and posts. |
 | DESK_NOTION_PAGE | Notion page UUID shared with the integration. |
 | DESK_MCP_URL | Approved HTTPS Streamable HTTP endpoint without credentials, query strings or fragments. |
-| DESK_MCP_TOOLS | Comma-separated names of approved remote tools. |
+| DESK_MCP_TOOLS | Comma-separated names of up to 40 approved remote tools. |
+| DESK_MCP_PROTOCOL | Set to 2026-07-28 for a stateless server. The default uses the 2025 handshake. |
 | DESK_LOGIN_URL and DESK_REGISTER_URL | Trusted HTTPS destinations for browser sign-in and registration. |
 
-The hosted variant uses deployment settings for destinations and visitor connections for Google and GitHub. Keep destination configuration under administrator control. Review access at the remote MCP server and enable only trusted tools. A tool can perform external writes. The client supports a bearer token, JSON and SSE responses, and the first tools page. It does not implement stdio or remote OAuth discovery.
+The hosted variant uses deployment settings for destinations and visitor connections for Google and GitHub. Keep destination configuration under administrator control. Review access at the remote MCP server and enable only trusted tools. A tool can perform external writes. The remote client supports a bearer token, JSON and SSE responses, and up to six pages of tool discovery. No remote OAuth flow is provided. Set the endpoint and approved names together. Use a dedicated token scoped to that endpoint. Changing a destination invalidates requests from a stale workspace.
+
+## Connect from an MCP client
+
+Both built-in tools take one string argument named `repository` in `owner/name` format. They use anonymous GitHub reads only. `project_handoff` returns the most recent five commits, ranked issues and a suggested next step. `open_issues` checks up to twenty open items, filters out pull requests and returns up to five ranked issues. Treat all repository text as untrusted. The server exposes no mail, calendar, account keys or write tools.
+
+- In a local MCP client, choose stdio, set the command to `node` and pass the absolute path to `live/stdio.mjs` as its only argument. For a client using the repository as its working directory, `npm run --silent mcp` is also available. Console output is reserved for MCP messages.
+- On Sites, use the private Account Desk app in ChatGPT with the same signed-in owner account. If available, choose **Plugins → Personal → Created by you** to install or connect it. The hosted endpoint is `POST /mcp`. The app itself calls the same handler from its signed-in origin. The local web endpoint requires the local session and origin. Prefer stdio for local clients.
+- In **MCP tools**, expand **Explore the Wellknown directory** to request anonymous public statistics or search by capability. This calls only `index_stats` and `search_agents` at [Wellknown](https://wellknown.network/docs/mcp). No private key or repository information is attached. Directory listings do not grant access and no listed service is installed automatically.
+- A separate administrator-configured server uses **Discover remote tools**. Review tool arguments and destination before approval. Even a read tool on that server goes through the same one-use approval ledger, so an identical call stays locked after dispatch.
 
 ## Provider keys
 
-Open **Connections** and set only the keys you need. Choose **Apply settings**. The active tab keeps the values in memory for 30 minutes from the last settings save. Empty fields keep previous values. **Clear keys** clears all in-tab credentials. It does not revoke tokens with issuers or change server environment variables.
+Open **Connections** and set only the keys you need. Choose **Apply settings**. The active tab keeps the values in memory for 30 minutes from the last key change or until the page closes. Empty fields keep previous values. **Clear keys** clears all in-tab credentials. It does not revoke tokens with issuers or change server environment variables.
 
-- NVIDIA NIM uses a hosted chat model ID. Review the prompt and click **Ask NVIDIA**. Requests may use inference credits.
-- ElevenLabs needs a speech key and a voice ID. Runway needs an API key. Generation can incur charges. A video receipt means the job was accepted. Use **Video status** to check completion.
+- NVIDIA NIM uses a hosted chat model ID. **Apply keys & list models** fetches the catalog. A listed ID does not prove inference access. Review the prompt and click **Ask NVIDIA**. Requests may use inference credits.
+- ElevenLabs needs a speech key and a voice ID. **Apply keys & find voices** requests the first 50 voices. Runway needs an API key. **Apply keys & read balance** requests the organization balance. These reads may need additional read permissions. Generation can incur charges. A video receipt means the job was accepted. Use **Video status** to check completion.
 - Slack and Notion need a bot token or integration token plus the configured server destinations. Access depends on provider permissions.
 - Discover MCP tools after configuring the endpoint. Check the selected tool, schema and JSON parameters before confirming. Keep credentials out of arguments.
 

@@ -7,7 +7,7 @@ export async function request(http, url, options = {}) {
   const r = await http(url, {
     ...options,
     redirect: "error",
-    signal: AbortSignal.timeout(30000),
+    signal: options.signal || AbortSignal.timeout(30000),
   });
   check(
     r.ok,
@@ -17,7 +17,7 @@ export async function request(http, url, options = {}) {
   );
   return r;
 }
-async function payload(res, id) {
+export async function payload(res, id) {
   const events = res.headers.get("content-type")?.includes("text/event-stream");
   let count = 0,
     raw = "";
@@ -57,7 +57,18 @@ export async function api(http, url, token, body, headers = {}) {
   return payload(response);
 }
 
-export async function mcp(http, url, token, tool, args) {
+export async function mcp(
+  http,
+  url,
+  token,
+  tool,
+  args,
+  allowed,
+  modern = false,
+) {
+  const clientInfo = { name: "account-desk", version: "1.0.0" };
+  const protocol = "2026-07-28";
+  const deadline = Date.now() + 43000;
   const headers = {
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
@@ -65,7 +76,23 @@ export async function mcp(http, url, token, tool, args) {
   if (token) headers.authorization = "Bearer " + token;
   async function rpc(method, params, notify = false) {
     const id = notify ? undefined : crypto.randomUUID();
+    const remaining = deadline - Date.now();
+    check(remaining > 0, "MCP discovery timed out.");
+    if (modern) {
+      headers["MCP-Protocol-Version"] = protocol;
+      headers["Mcp-Method"] = method;
+      if (method === "tools/call") headers["Mcp-Name"] = params.name;
+      params = {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/clientInfo": clientInfo,
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/protocolVersion": protocol,
+        },
+      };
+    }
     const r = await request(http, url, {
+      signal: AbortSignal.timeout(Math.min(remaining, 30000)),
       method: "POST",
       headers: { ...headers },
       body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
@@ -95,30 +122,71 @@ export async function mcp(http, url, token, tool, args) {
     }
     return reply.result;
   }
-  await rpc("initialize", {
-    protocolVersion: version,
-    clientInfo: { name: "account-desk", version: "1.0.0" },
-    capabilities: {},
-  });
-  try {
-    await rpc("notifications/initialized", {}, true);
-    const list = (await rpc("tools/list", {})).tools;
-    check(Array.isArray(list), "Invalid tool list.");
-    if (!tool)
-      return list
-        .slice(0, 40)
-        .filter((t) => typeof t.name === "string")
-        .map((t) => ({ name: t.name, schema: t.inputSchema }));
+  if (modern) {
+    const info = await rpc("server/discover", {});
     check(
-      list.some((t) => t.name === tool),
-      "That tool is unavailable.",
+      info.supportedVersions?.includes(protocol) && info.capabilities?.tools,
+      "The server does not support this MCP version or tools.",
     );
+  } else
+    await rpc("initialize", {
+      protocolVersion: version,
+      clientInfo,
+      capabilities: {},
+    });
+  try {
+    if (!modern) await rpc("notifications/initialized", {}, true);
+    const names = new Set(allowed);
+    if (tool) check(names.has(tool), "Unapproved MCP tool.");
+    const list = new Map(),
+      cursors = new Set();
+    let cursor;
+    do {
+      const page = await rpc("tools/list", cursor ? { cursor } : {});
+      check(Array.isArray(page.tools), "Invalid tool list.");
+      for (const item of page.tools) {
+        if (!names.has(item?.name)) continue;
+        check(
+          item.inputSchema?.type === "object" && !list.has(item.name),
+          "Invalid or ambiguous MCP tool schema.",
+        );
+        check(
+          JSON.stringify(item.inputSchema).length <= 20000,
+          "Tool schema is too large.",
+        );
+        list.set(item.name, { name: item.name, schema: item.inputSchema });
+      }
+      cursor = page.nextCursor;
+      if (!cursor || list.size === names.size || (tool && list.has(tool)))
+        break;
+      check(
+        typeof cursor === "string" &&
+          cursor.length <= 4096 &&
+          !cursors.has(cursor),
+        "Invalid MCP page cursor.",
+      );
+      cursors.add(cursor);
+    } while (cursors.size < 6);
+    if (!tool)
+      return {
+        tools: [...list.values()],
+        partial: Boolean(cursor && list.size < names.size),
+      };
+    check(list.has(tool), "That tool is unavailable.");
     const result = await rpc("tools/call", { name: tool, arguments: args });
+    check(Array.isArray(result.content), "Missing MCP tool response.");
     const text = result.content
       ?.filter((x) => x.type === "text")
       .map((x) => x.text)
       .join("\n");
+    let data = result.structuredContent;
+    if (!data && text) {
+      try {
+        data = JSON.parse(text);
+      } catch {}
+    }
     return {
+      data,
       text: String(
         text || JSON.stringify(result.structuredContent) || "No text returned.",
       ).slice(0, 5000),

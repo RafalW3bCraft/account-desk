@@ -1,5 +1,6 @@
 {
   "project_id": "appgprj_6b1ccda1c1c88191aa4c7d533cadd82a",
+  "capabilities": ["mcp"],
   "d1": "DB",
   "plugins": [
     {

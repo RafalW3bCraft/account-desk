@@ -8,6 +8,10 @@ Prepare a handoff from recent GitHub changes, review the evidence, then follow t
 
 Enter a public GitHub repository. The page requests the last five commits and up to twenty recent open issues or pull requests, excludes pull requests from the issue list, and shows up to five issues. Each entry links to its source. A rule ranks priority labels first, then bugs, unassigned issues and other issues. If there are no issues in the returned items, the handoff suggests confirming release scope for the latest commit. With a missing source it recommends recovering that information. Accepting a recommendation adds it to the note. Changing repositories blocks export until the source matches again. Edit the note and copy or download it. No keys, private data or server-side account are needed. Empty, partial and unavailable results have separate messages. GitHub rate limits apply.
 
+## Use it with an agent
+
+Account Desk can serve public project activity directly over MCP. Run `node live/stdio.mjs` from an MCP client, or use the owner’s private ChatGPT app on Sites. Both tools accept a public repository as `owner/name`. Use `project_handoff` for recent commits, ranked issues and a source-linked next step. Use `open_issues` to prioritize issues alone. Neither tool receives any workspace credentials. See the [connection guide](ASSISTANT.md) for permissions and the optional Wellknown directory.
+
 ## Private workspace
 
 Use Node.js 22.13 or later on a personal computer. There are no npm packages to install.
@@ -20,7 +24,7 @@ npm start
 
 Open http://127.0.0.1:5173/ or enable automatic browser launch with `DESK_OPEN=1`. The local process binds to IPv4 loopback and uses SQLite. Never publish the local port or use it on a shared host. A hosted deployment needs a trusted identity gateway, D1 and the declared visitor connections.
 
-Use **GitHub** to read activity, then **Prepare a briefing** to place the result in an editable prompt. Only **Ask NVIDIA** sends that prompt to NVIDIA. A model can suggest a next screen and text. It has no execution authority. You supply the recipient and approve the actual content. You can also use each connected tool without a model.
+Open **Connections** to set up provider access. The **Browser** panel opens trusted provider pages for user-controlled sign-in and registration. Use **GitHub** to read activity, then **Prepare a briefing** to place the result in an editable prompt. Only **Ask NVIDIA** sends that prompt to NVIDIA. A model can suggest a next screen and text. It has no execution authority. You supply the recipient and approve the actual content. You can also use each connected tool without a model.
 
 Gmail supports search, draft creation and sending to one address. Calendar checks your primary calendar, proposes open times and creates a private 30-minute event without invitations. Team actions use a configured Slack channel or Notion page. The media panel supports ElevenLabs speech and Runway video jobs. Configured MCP tools require explicit review. Registration and sign-in links open the real provider in another tab. The operator controls authentication and any consent.
 
@@ -28,6 +32,7 @@ Gmail supports search, draft creation and sending to one address. Calendar check
 
 - `live/app.js`, `live/index.html` and `live/styles.css` implement the workspace. Provider keys stay in tab memory until cleared, expired or navigated away. The server processes them transiently on relevant requests.
 - `live/worker.js` validates the origin, identity, action, destination and receipt before returning an outcome. It limits requests per visitor and binds approval to the payload, a single-use nonce and a five-minute review period. A pending or uncertain write blocks replay. User confirmation of completion is distinguished from provider confirmation.
+- `live/mcp.js` handles discovery, tool listing and read-only public activity for the web app, private plugin and stdio entry point.
 - `live/providers.js` supplies bounded HTTP response handling and a Streamable HTTP MCP client. `live/start.mjs` supplies the single-user Node server and direct provider adapters.
 - `npm run build` creates the Worker in `dist/server/index.js` with the hosting manifest and ordered SQL migrations. Only the live interface ships in that build. The earlier prototype and historical checks are outside the live entry points.
 - `docs/` is the public GitHub Pages project handoff. It has no authority to call the private service.

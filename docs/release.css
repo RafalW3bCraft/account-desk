@@ -326,3 +326,15 @@ textarea {
 button:disabled {
   cursor: default;
 }
+
+.intro {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.65rem;
+}
+.intro a {
+  font-size: 0.94rem;
+}

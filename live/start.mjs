@@ -60,17 +60,16 @@ async function call(url, token, payload) {
   return res.json();
 }
 const utf8 = (str, encoding) => Buffer.from(str, "utf8").toString(encoding);
-async function execute(method, a) {
+async function execute(method, a, token) {
   if (method === "search_commits") {
     const data = await call(
       git + a.repository_full_name + "/commits?per_page=5",
-      env.DESK_GITHUB_TOKEN,
+      token,
     );
     return {
       commits: data.map((c) => ({ sha: c.sha, message: c.commit.message })),
     };
   }
-  const token = env.DESK_GOOGLE_TOKEN;
   if (!token) throw Error("Google not configured.");
   if (method === "get_availability") {
     const data = await call(calendar + "/freeBusy", token, {
@@ -157,14 +156,23 @@ async function execute(method, a) {
   }
   throw Error("Unsupported action.");
 }
-const CONNECTORS = {
-  async invoke(_id, method, args) {
-    if (method !== "search_commits" && !env.DESK_GOOGLE_TOKEN)
-      return { status: "reauthentication_required" };
-    const structuredContent = await execute(method, args);
-    return { status: "success", result: { structuredContent } };
-  },
-};
+function localConnection(provider, override) {
+  return {
+    async invoke(_id, method, args) {
+      const service = method === "search_commits" ? "github" : "google";
+      if (provider && provider !== service)
+        throw Error("Account scope mismatch.");
+      const token =
+        override ||
+        (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
+      if (service === "google" && !token)
+        return { status: "reauthentication_required" };
+      const structuredContent = await execute(method, args, token);
+      return { status: "success", result: { structuredContent } };
+    },
+  };
+}
+const CONNECTORS = localConnection();
 const port = Number(env.PORT || 5173);
 const host = "127.0.0.1:" + port;
 const secret = randomBytes(32).toString("hex");
@@ -173,6 +181,9 @@ const runtime = {
   DESK_LOGIN_URL: env.DESK_LOGIN_URL,
   DESK_REGISTER_URL: env.DESK_REGISTER_URL,
   DESK_MCP_URL: env.DESK_MCP_URL,
+  DESK_MCP_PROTOCOL: env.DESK_MCP_PROTOCOL,
+  DESK_LOCAL_GOOGLE: Boolean(env.DESK_GOOGLE_TOKEN),
+  DESK_LOCAL_GITHUB: Boolean(env.DESK_GITHUB_TOKEN),
   DESK_MCP_TOOLS: env.DESK_MCP_TOOLS,
   DESK_LOCAL: true,
   DESK_SLACK_CHANNEL: env.DESK_SLACK_CHANNEL,
@@ -209,7 +220,9 @@ const server = createServer(async (req, res) => {
         ? { body: Readable.toWeb(req), duplex: "half" }
         : {}),
     });
-    const result = await app.fetch(r, runtime, { props: { CONNECTORS } });
+    const result = await app.fetch(r, runtime, {
+      props: { CONNECTORS, localConnection },
+    });
     res.writeHead(result.status, Object.fromEntries(result.headers));
     res.end(new Uint8Array(await result.arrayBuffer()));
   } catch {
