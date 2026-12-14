@@ -2,7 +2,7 @@
 
 **[Open the BAND setup and verification guide](FACTORY.md)** · [Planner](mandates/planner.md) · [Builder](mandates/builder.md) · [Checker](mandates/checker.md)
 
-This branch contains pre-event setup. The section below describes the pre-existing Account Desk application. The event solution and its run evidence are pending.
+**Team void · Exposure track.** This is the factory preparation branch. Follow the guide above to prepare the actual seat files. The judged run must start with an empty result repository. The application documented below predates the event and is excluded from the judged work.
 
 ---
 

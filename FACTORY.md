@@ -1,52 +1,59 @@
-# Account Desk · Dark Factory
+# Account Desk · Dark Factory preparation
 
-**Pre-kickoff preparation, 13 December 2026.** The three seat instructions and local checks are ready to try. A judged solution, recording, room export and offline test results are still outstanding. The existing public handoff demo uses GitHub over the network. It is separate from the deliverable.
+Team void · Exposure · 14 December 2026
 
-[Event and official job](https://starfieldlabs.ai/ai-hackathons/dark-factory-hackathon) · [BAND setup](https://docs.band.ai/band-desktop/install) · [Add agents](https://docs.band.ai/band-desktop/agents) · [Mandate tutorial](https://starfieldlabs.ai/ai-tutorials/write-agent-mandate-ai-hackathon-team)
+This branch holds factory preparation only. There is no judged result, measured run time, usage report or room evidence yet. The existing Account Desk application at commit `5b3545d88c1a125c6d3bfdf240fa57debbda6b0c` predates the event. Keep its source, credentials, external services and histories out of the scored working directory.
 
-## Prepare the workspace
+[Participant guide](https://github.com/band-ai/starfield-buildathon-2026/blob/main/docs/participant-guide.md) · [Launch kit reviewed](https://github.com/band-ai/starfield-buildathon-2026/tree/4c874963df9ac43f06327dd9367e254a2c697dd1) · [Event](https://starfieldlabs.ai/ai-hackathons/dark-factory-hackathon) · [BAND Desktop setup](https://docs.band.ai/band-desktop/install)
 
-Use a separate clean checkout on the machine that will run BAND Desktop. Keep private Account Desk connections, personal data, local databases and provider credentials outside the checkout and recordings. The checks use Node.js 22.13 or newer and have no package dependencies.
+## Before starting a room
+
+1. Check the organizer’s latest guide. The submitted run needs an **empty local result repository**, distinct from these preparations and the organizer kit. Never use the Account Desk checkout as the seats’ working directory. Do not create a second public project, rewrite history or change the default branch. Confirm how the organizers will accept and pin a non-default branch before publication. If a root-level clean result cannot be published under those conditions, leave publication pending.
+2. On a dedicated machine, install BAND Desktop, sign in and configure a working coding runtime. Install Docker with its daemon running, Git, Python 3.12+ and Node 22.13+. Keep source checkouts, test output, recordings and the empty result directory separate. Never expose private workspaces to the seats.
+3. From this preparation checkout run the following. The host checks confirm only the local branch, BAND diagnostics and Docker availability. No command here starts a seat or sends a job.
 
 ```sh
-git clone --single-branch --branch hackathon/dark-factory-2026 https://github.com/RafalW3bCraft/account-desk.git account-desk-factory
-cd account-desk-factory
-node --test factory/preflight.test.mjs
-node factory/preflight.mjs
+git clone --single-branch --branch hackathon/dark-factory-2026 https://github.com/RafalW3bCraft/account-desk.git desk-prep
+cd desk-prep
+node --test factory/*.test.mjs
 node factory/preflight.mjs --host
 ```
 
-The first two commands after changing directory test the checker and inspect the mandates. Review them manually for any domain detail a pattern could miss. The host check verifies the branch, calls `band doctor` and looks for a working Docker or Podman engine. It returns a nonzero exit status for a missing prerequisite. It cannot verify seats, recording or contest eligibility.
+## Configure the three seats
 
-1. Install BAND Desktop and sign in. On Debian x86-64, install both official packages linked in the setup guide. Enable the installed coding runtime in Settings → Integrations. Confirm its model is available. Check `band doctor` locally.
-2. Create three separate agents using Agents → New agent → Add instructions. Copy one file verbatim per seat. Give each the absolute path from `pwd` in the clean checkout. Limit writes to the Builder and the designated branch. Keep the evaluator isolated from private application data.
-3. In a practice room, confirm that the Planner can mention the Builder, the Builder can hand a revision to the Checker, and the Checker can return a finding. Confirm all three identities can see the same revision. Test recording, playback and export with disposable material. Exclude notifications and unrelated windows.
-4. Use a fresh room and clean working tree for the scored attempt. Keep the host powered and connected throughout. Start recording the BAND Desktop room before sending the official job. Keep the complete original footage outside Git.
+Use new BAND identities named Planner, Builder and Checker. Record the exact runtime and model identifier displayed for each. Include the reasoning effort if applicable. The files below are generic templates without runtime metadata. The generator takes confirmed values only. Do not invent values to satisfy a check.
 
-## How the room works
-
-| Seat | Receives | Hands off |
+| Seat | Owns | Evidence given to the next seat |
 | --- | --- | --- |
-| [Planner](mandates/planner.md) | Official job, then verification reports | An ordered set of acceptance checks and a bounded assignment |
-| [Builder](mandates/builder.md) | Assignment or reproducible failure | A revision, commands, observed results and gaps |
-| [Checker](mandates/checker.md) | Candidate revision | Reproduction for the Builder or independent evidence for the Planner |
+| [Planner](mandates/planner.md) | Scope, membership, sequencing and closure | Complete current requirements and acceptance checks |
+| [Builder](mandates/builder.md) | Changes and regression tests | Full commit identifier, requirements, commands and output |
+| [Checker](mandates/checker.md) | Independent reproduction | Findings, observed behavior and a reproducible failure or approval |
 
-At or after **14 December 2026, 17:00 UTC**, verify the final challenge, official test harness and scoring weights. Supply the official job to the room under the published rules. Keep all task detail out of the seat instructions. Do not inject hints, edit the candidate or redirect the seats during the attempt. Observe progress without steering. Keep practice runs distinct from the run that produces the submission.
+Keep the roster outside the repository. Use a JSON object with exactly three lower-case keys, `planner`, `builder` and `checker`. Each value is an object containing strings `harness`, `model` and optionally `effort`. Include no credentials or personal data. Generate into a new directory outside the checkout.
 
-The Planner tracks each stage, its dependencies, observed outcome and evidence. A failure returns to the Builder for a regression test, fix and clean recheck. The Checker repeats the complete required tests in each additional review below. Keep the candidate fixed and start the reviews over if the solution changes.
+```sh
+node factory/prepare-seats.mjs ../roster.json ../confirmed-mandates
+```
 
-| Review | Evidence to retain |
-| --- | --- |
-| 1. Reproducibility | Clean checkout at the candidate SHA, documented base image, uncached build with outbound traffic disabled, offline startup, actual readiness probe, official stage results and exit status |
-| 2. Usability and recovery | Real user workflows and failure recovery. Where a UI applies, include keyboard navigation, narrow and wide screens, loading, empty data, invalid inputs and retry. For a service, verify client-visible errors and state after retries. |
-| 3. Judge rehearsal | Repeat from the public branch without BAND credentials, follow the recorded instructions, check every link, reconcile the export and video with the candidate and reproduce the claimed results. |
+Compare all generated headers with BAND Desktop and load those exact mandates. Include any other standing instructions in the mandate disclosure. Avoid inherited instructions or saved memory. A single writer limits conflicting edits. Independent review costs an extra build but can detect discrepancies between a claimed and actual outcome. The Planner resolves disagreements against the original assignment. Unresolved failures remain visible.
 
-## Delivery checklist
+## Rehearsal and scored attempt
 
-Use **21 December 2026, 17:00 UTC** as the cutoff. Allow time for media processing. The project form and event-specific requirements both need checking at launch.
+- Rehearse with the organizer’s unscored toy only, away from the graded workspace. Check that each seat can address another by literal handle and receive a direct reply. Confirm that the agent checkout, Git identity, Docker, browser, test output directory and recording all work before dispatch.
+- Verify that no attempt is already underway. Use a fresh room with empty saved memory. Set the authorized local branch name to `hackathon/dark-factory-2026` and keep the result repository free of pre-existing code. Keep the recorder running from before handoff until the final report. Verify that no private notifications appear.
+- Give each stage its official assignment once, in order, following the guide. Keep future specifications closed until the preceding directory is final. Never change a finalized folder. Use complete handoffs in the room and preserve the resulting commits. No operator hints, approvals, manual patches or repeat dispatches. An unresolved blocker is a reportable outcome.
+- After completion, download the full session from BAND Console → Sessions → room menu → Download → Download full session. Preserve the original outside Git. Check privacy before including the unchanged export as `room.json`. Stop publication if it contains private information. Produce `usage.json` with the organizer’s usage tool on the dedicated run host. Report actual elapsed time, model usage, cost and any measurement gaps. Never infer zero cost from unavailable data.
 
-- Publish the exact branch and candidate SHA with clean build, startup and test commands. Verify a judge can get that branch without touching the default branch. If the form only accepts a repository root, include explicit checkout instructions in the description.
-- Base revision `5b3545d88c1a125c6d3bfdf240fa57debbda6b0c` predates the event. Account Desk already included a public handoff, a private workspace and provider integrations. Document exactly what was reused, all runtimes and models, any AI assistance and applicable licenses. Verify MIT compatibility before submission.
-- Retain the three actual mandates. Update this document with run details, a stage-by-stage results table, all three reviews and limitations. Include the authentic BAND Desktop room export after checking for sensitive information. Keep production data, personal messages and secrets out of all evidence.
-- Record a walkthrough under five minutes featuring the actual room. Show the initial assignment, an observable handoff, independent checks and the working result. Include a recovery only if it occurred. Prepare an MP4 or WebM under 300 MB and a PDF deck under 50 MB.
-- Verify title (80 characters), summary (280 characters), full description, technology selection and any new fields. Only submit after the three successful reviews, using a permitted method. Save the confirmation link and time.
+## Release review
+
+The four eligibility checks cover roster and runtime headers, reciprocal seat messages, independent clean startup of the first stage, and generic mandates with original spec-driven work. The rubric allocates 30% to Exposure, 25% each to factory design and teamwork, and 20% to app quality.
+
+On a clean checkout, verify the root README and actual FACTORY report, seat files, full export, usage, and standalone stage directories with source, Dockerfile and RUN.md. Record provenance, any reused tooling and the license review. Do not include the organizer’s external harness in the result. Its license and the licensing of the submission are separate.
+
+Perform three **post-run reviews** against one immutable candidate. No review dispatches a stage again. Retain command output, revision and time for each pass. Repeat the official isolated build and checks each time. A changed candidate invalidates previous reviews.
+
+1. Reproduce the published checkout, setup, clean build and offline startup using each RUN.md. Run the official submission checker and complete isolated suite. Distinguish sample checks from withheld judging.
+2. Verify real browser journeys at narrow and wide sizes, keyboard operation, loading, empty data, failure recovery and consistency after refresh. Keep evidence of failures.
+3. Rehearse as a judge without a BAND login. Check every link, evidence file and licensing claim. Match the recorded room, review feedback and final revision. Verify the PDF and a walkthrough of at most five minutes that includes actual room footage and the delivered result.
+
+The form’s completeness indicator alone does not verify the evidence. Submit only after all checks and the three reviews pass, using an authorized channel that includes the repository, PDF and video. Confirm receipt before the 21 December 2026 17:00 UTC deadline.

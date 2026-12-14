@@ -40,7 +40,7 @@ function main() {
     const name = 'mandates/' + role + '.md';
     try {
       const problems = lint(readFileSync(new URL(name, root), 'utf8'));
-      report(name, !problems.length, problems.join(', ') || 'structure and wording checks');
+      report(name, !problems.length, problems.join(', ') || 'template wording only, runtime metadata unverified');
     } catch { report(name, false, 'cannot read file'); }
   }
   if (!host) return;
@@ -53,8 +53,7 @@ function main() {
   report('BAND', band.status === 0 && !/\[(?:fail|error)\]/i.test(band.stdout + band.stderr),
     'run band doctor locally to inspect individual checks');
   const docker = run('docker', ['info']);
-  const engine = docker.status === 0 ? 'docker' : run('podman',['info']).status === 0 ? 'podman' : '';
-  report('Container engine', Boolean(engine), engine || 'Docker or Podman unavailable');
+  report('Docker', docker.status === 0, 'the official harness requires a running Docker daemon');
   console.log('Check the three seats, handoffs, recording, offline build and live tests separately.');
 }
 
