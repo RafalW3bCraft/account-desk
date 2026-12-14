@@ -57,3 +57,27 @@ Perform three **post-run reviews** against one immutable candidate. No review di
 3. Rehearse as a judge without a BAND login. Check every link, evidence file and licensing claim. Match the recorded room, review feedback and final revision. Verify the PDF and a walkthrough of at most five minutes that includes actual room footage and the delivered result.
 
 The form’s completeness indicator alone does not verify the evidence. Submit only after all checks and the three reviews pass, using an authorized channel that includes the repository, PDF and video. Confirm receipt before the 21 December 2026 17:00 UTC deadline.
+
+## Presentation and recording plan
+
+The form checked on 14 December 2026 lists a repository link, completed stage, actual seats and models, design, human input and a rules declaration. Reconcile all claims with the submitted room and Git history. An empty video step may appear complete. Verify actual playback independently.
+
+For the PDF, explain the factory design, show the measured cost and time, document a real bad result the team caught, and identify the highest completed stage. Include the original behavior, revision and independent recheck for the example. If no example exists, report that honestly. Use the roster and usage report to support cost calculations. Keep unmeasured costs separate from zero cost.
+
+Keep the full original recording private. Plan a walkthrough of about 4 minutes 40 seconds using footage of the submitted run. Mark cuts clearly and retain the original order.
+
+| Time | What viewers should see |
+| --- | --- |
+| 0:00–0:30 | The actual room, its seats and the initial dispatch |
+| 0:30–1:20 | A complete handoff and direct reply between two seats |
+| 1:20–2:25 | A real review finding, decision and recheck, with matching revision evidence |
+| 2:25–3:50 | The delivered application and a working user journey |
+| 3:50–4:40 | The final outcome, score limitations, time, cost and reproducible checkout |
+
+For direct upload, run the following with Node, Poppler utilities and FFmpeg installed. Use local files outside this checkout. The checker uses conservative decimal size limits, flags draft markers and checks the duration, container and decoded frame count. Its test inputs are metadata only. No room or footage is generated.
+
+```sh
+node factory/media-check.mjs ../presentation.pdf ../walkthrough.mp4
+```
+
+The upload limits are 50 MB for the PDF and 300 MB for an MP4 or WebM video up to five minutes. For the YouTube alternative, check the link in a signed-out browser, confirm duration and watch the entire upload. Review every frame and all audio for private information. Keep raw session data out of slides until reviewed. Confirm the video and deck describe the same revision as the submission.
