@@ -178,6 +178,23 @@ textarea::placeholder {
   margin: 10px 0 23px;
   font-size: 0.87rem;
 }
+#changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: #fef0cb;
+  color: #674402;
+  border-radius: 12px;
+  font-size: 0.91rem;
+}
+#selection {
+  flex: 1 1 26rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .context {
   border-top: 1px solid var(--line);
   padding: 20px 0;
