@@ -271,21 +271,22 @@ class ExposureService:
 
     def _tokens(self, caller, params, query, headers, body):
         doc = self._object(body)
-        self._fields(doc, {"token", "day", "role", "feed", "scanner", "ops", "team_id"},
+        self._fields(doc, {"token", "day", "role", "feed", "scanner", "team_id"},
                      {"token", "day"})
         token = doc["token"]
         if not isinstance(token, str) or not token:
             fail("token must be a non-empty string")
         day = self._day(doc["day"])
-        targets = [key for key in ("team_id", "role", "feed", "scanner", "ops") if key in doc]
+        # §5: ops gives the feed, the scanner or a team a new token — nothing else.
+        targets = [key for key in ("team_id", "role", "feed", "scanner") if key in doc]
         if len(targets) != 1:
             fail("the body names exactly one caller")
         target = targets[0]
         if target == "team_id":
             kind, ref = "team", self._ident(doc["team_id"], "team_id")
         elif target == "role":
-            if doc["role"] not in ("feed", "scanner", "ops"):
-                fail("role is feed, scanner or ops")
+            if doc["role"] not in ("feed", "scanner"):
+                fail("role is feed or scanner")
             kind, ref = doc["role"], ""
         else:
             kind, ref = target, ""

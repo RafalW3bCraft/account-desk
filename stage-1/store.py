@@ -282,21 +282,26 @@ class Store:
         import changes nothing.
         """
         rows = self._validated(doc)
-        with self.tx():
-            self.clear()
-            for table, spec in ROW_SPECS.items():
-                columns = list(spec)
-                placeholders = ", ".join("?" for _ in columns)
-                statement = (f"INSERT INTO {table} ({', '.join(columns)}) "
-                             f"VALUES ({placeholders})")
-                for row in rows[table]:
-                    values = [json.dumps(row[column]) if column in JSON_COLUMNS.get(table, ())
-                              else row[column] for column in columns]
-                    self.run(statement, tuple(values))
-            for token in rows["tokens_seen"]:
-                self.run("INSERT INTO tokens_seen (token) VALUES (?)", (token,))
-            self.meta_set("highest_day", rows["meta"]["highest_day"])
-            self.meta_set("seq", rows["meta"]["seq"])
+        try:
+            with self.tx():
+                self.clear()
+                for table, spec in ROW_SPECS.items():
+                    columns = list(spec)
+                    placeholders = ", ".join("?" for _ in columns)
+                    statement = (f"INSERT INTO {table} ({', '.join(columns)}) "
+                                 f"VALUES ({placeholders})")
+                    for row in rows[table]:
+                        values = [json.dumps(row[column])
+                                  if column in JSON_COLUMNS.get(table, ())
+                                  else row[column] for column in columns]
+                        self.run(statement, tuple(values))
+                for token in rows["tokens_seen"]:
+                    self.run("INSERT INTO tokens_seen (token) VALUES (?)", (token,))
+                self.meta_set("highest_day", rows["meta"]["highest_day"])
+                self.meta_set("seq", rows["meta"]["seq"])
+        except sqlite3.IntegrityError as exc:
+            # A duplicate key the consistency checks missed still changes nothing.
+            raise ValueError(f"the document is inconsistent: {exc}") from None
 
     @staticmethod
     def _validated(doc) -> dict:
@@ -332,4 +337,91 @@ class Store:
                 or type(meta["seq"]) is not int or meta["seq"] < 0:
             raise ValueError("meta is not an export's")
         rows["meta"] = meta
+        Store._consistent(rows)
         return rows
+
+    @staticmethod
+    def _consistent(rows: dict) -> None:
+        """Refuse a shape-valid document whose rows contradict each other.
+
+        Every export this service writes satisfies these, so a document that does not
+        was not produced by it (spec §13).
+        """
+
+        def unique(values, what: str) -> None:
+            seen = set()
+            for value in values:
+                if value in seen:
+                    raise ValueError(f"{what} repeats")
+                seen.add(value)
+
+        teams = rows["teams"]
+        unique((team["team_id"] for team in teams), "a team id")
+        unique((team["token"] for team in teams), "a team token")
+        team_ids = {team["team_id"] for team in teams}
+
+        tokens = rows["tokens"]
+        unique((token["token"] for token in tokens), "a token")
+        unique(((token["kind"], token["ref"]) for token in tokens), "a caller")
+        for token in tokens:
+            if token["kind"] not in ("feed", "scanner", "ops", "team"):
+                raise ValueError("a token names an unknown caller kind")
+            if token["kind"] == "team":
+                if token["ref"] not in team_ids:
+                    raise ValueError("a token names an unknown team")
+            elif token["ref"] != "":
+                raise ValueError("a role token carries a team id")
+        for kind in ("feed", "scanner", "ops"):
+            if sum(1 for token in tokens if token["kind"] == kind) != 1:
+                raise ValueError(f"the document has no single {kind} token")
+        for team in teams:
+            if not any(token["kind"] == "team" and token["ref"] == team["team_id"]
+                       and token["token"] == team["token"] for token in tokens):
+                raise ValueError("a team's token is not in the token table")
+
+        seen_tokens = rows["tokens_seen"]
+        unique(seen_tokens, "a held token")
+        if not {token["token"] for token in tokens} <= set(seen_tokens):
+            raise ValueError("a held token is missing from tokens_seen")
+
+        deployments = rows["deployments"]
+        unique((row["deployment_id"] for row in deployments), "a deployment id")
+        deployment_ids = {row["deployment_id"] for row in deployments}
+        for row in deployments:
+            if row["team_id"] not in team_ids:
+                raise ValueError("a deployment names an unknown team")
+            if not isinstance(row["criticality"], int) or not 1 <= row["criticality"] <= 5:
+                raise ValueError("a deployment has an invalid criticality")
+            windows = row["windows"]
+            if not windows or not all(type(day) is int and 0 <= day <= 6 for day in windows) \
+                    or len(set(windows)) != len(windows):
+                raise ValueError("a deployment has invalid windows")
+            if not all(isinstance(name, str) and isinstance(version, str)
+                       for name, version in row["packages"].items()):
+                raise ValueError("a deployment's packages are not name/version strings")
+
+        unique(((row["deployment_id"], row["day"], row["seq"]) for row in rows["settings"]),
+               "a setting")
+        for row in rows["settings"]:
+            if row["deployment_id"] not in deployment_ids or row["day"] < 0 or row["seq"] < 0:
+                raise ValueError("a setting names an unknown deployment or a bad day")
+        for row in rows["scans"]:
+            if row["deployment_id"] not in deployment_ids:
+                raise ValueError("a scan names an unknown deployment")
+
+        unique(((row["package"], row["version"]) for row in rows["releases"]),
+               "a release")
+        unique((row["advisory_id"] for row in rows["advisories"]), "an advisory id")
+        advisory_ids = {row["advisory_id"] for row in rows["advisories"]}
+
+        unique(((row["deployment_id"], row["advisory_id"]) for row in rows["exposures"]),
+               "an exposure")
+        for row in rows["exposures"]:
+            if row["deployment_id"] not in deployment_ids:
+                raise ValueError("an exposure names an unknown deployment")
+            if row["advisory_id"] not in advisory_ids:
+                raise ValueError("an exposure names an unknown advisory")
+
+        unique((row["day"] for row in rows["plans"]), "a plan day")
+        unique(((row["kind"], row["ref"], row["key"]) for row in rows["idempotency"]),
+               "an idempotency key")
