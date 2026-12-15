@@ -104,6 +104,20 @@ with sync_playwright() as playwright:
                     "files": [{"filename": "migration.sql", "additions": 3, "deletions": 0}]}
         elif path.startswith("issues?"):
             body = []
+        elif path == "actions/runs/44/attempts/2/jobs?per_page=100":
+            if mode == "quota":
+                route.fulfill(status=429, headers={"Access-Control-Allow-Origin": "*"})
+                return
+            body = {"total_count": 3, "jobs": [
+                {"id": job, "name": f"Python {job}", "run_id": 44, "run_attempt": 2,
+                 "status": "completed", "conclusion": "failure", "head_sha": merge,
+                 "steps": [{"number": 3, "name": "Cleanup" if job == 15 else "Test <b>code</b>",
+                            "status": "completed", "conclusion": "failure"}]}
+                for job in (13, 14, 15)]}
+        elif path.startswith("actions/") and merge in path and mode in ("failure", "quota"):
+            body = {"total_count": 1, "workflow_runs": [
+                {"id": 44, "head_sha": merge, "run_attempt": 2, "name": "QA",
+                 "status": "completed", "conclusion": "failure"}]}
         elif path.startswith("actions/"):
             body = {"total_count": 0, "workflow_runs": []}
         elif "/check-runs?" in path:
@@ -130,16 +144,58 @@ with sync_playwright() as playwright:
     assert page.locator(".revision").last.locator("strong").inner_text() == "Hold"
     page.locator("#check-Data").check()
     page.locator("#note").fill("Retain this note")
-    for mode, expected in [("failure", "Hold"), ("outage", "Evidence incomplete"),
+    for mode, expected in [("failure", "Hold"), ("quota", "Hold"), ("outage", "Evidence incomplete"),
                            ("success", "Review")]:
         page.locator("#refresh").press("Enter")
         page.locator("#refresh:enabled").wait_for()
         assert page.locator("#status").inner_text() == expected, (mode, page.locator("#report").inner_text()[:900])
         assert page.locator("#note").input_value() == "Retain this note"
         assert page.locator("#check-Data").is_checked()
+        if mode == "failure":
+            assert page.locator(".failures li:visible").count() == 1
+            page.get_by_text("Other failed steps (1)").press("Enter")
+            assert page.locator(".failures li:visible").count() == 2
+            assert not page.locator(".failures b").count()
+            assert "Test <b>code</b> · 2 jobs" in page.locator(".failures").inner_text()
+            assert page.locator(".failures li a").first.get_attribute("href").endswith("/job/13#step:3:1")
+            page.locator("#team summary").press("Enter")
+            draft = page.locator("#draft")
+            assert "Retain this note" not in draft.input_value() and head not in draft.input_value()
+            assert "Hold" in draft.input_value() and "Test <b>code</b>" in draft.input_value()
+            for width in (1366, 320):
+                page.set_viewport_size({"width": width, "height": 820})
+                assert page.locator("body").evaluate("e => e.scrollWidth <= innerWidth")
+            draft.fill("Owner reviewing")
+            page.locator("#copyDraft").press("Enter")
+            page.locator("#draftStatus:not(:empty)").wait_for()
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.locator("#refresh").press("Enter")
+            assert draft.input_value() == "Owner reviewing"
+            page.locator("#preview").press("Enter")
+            assert page.locator("#text").evaluate("e => document.activeElement === e")
+            page.keyboard.press("End")
+            assert page.locator("#text").evaluate("""e => new Promise(resolve => {
+                const start = performance.now();
+                function check() {
+                    if (e.scrollTop > 0 || performance.now() - start > 3000) resolve(e.scrollTop > 0);
+                    else requestAnimationFrame(check);
+                }
+                check();
+            })""")
+            audit = page.locator("#text").inner_text()
+            assert "Owner reviewing" not in audit and "Retain this note" in audit
+            assert "/job/14#step:3:1" in audit
+            page.keyboard.press("Escape")
+            page.once("dialog", lambda dialog: dialog.accept())
+        elif mode == "quota":
+            assert "quota" in page.locator(".failures").inner_text()
+            assert "Owner reviewing" not in draft.input_value()
+            assert "incomplete" in draft.input_value()
+        else:
+            assert not page.locator(".failures").count()
     page.locator("#check-tests").check()
     assert page.locator("#status").inner_text() == "Visible checks passed"
-    page.locator("#evidence summary").first.press("Enter")
+    page.locator(".revision > details > summary").first.press("Enter")
     assert "<b>example</b>" in page.locator("#evidence").inner_text()
     assert page.locator("body").evaluate("e => e.scrollWidth <= innerWidth")
     page.locator("#preview").click()
@@ -174,13 +230,20 @@ with sync_playwright() as playwright:
         assert "032189da" in page.locator("#range").inner_text()
         assert "fc914a25" in page.locator("#evidence").inner_text()
         print("Live PR", page.locator("#evidence").inner_text())
-        page.locator("#evidence summary").first.click()
+        if os.getenv("LENS_SCREENSHOTS"):
+            page.locator("#ci").screenshot(path="/tmp/lens-ci.png")
+        if page.locator(".failures summary").count():
+            page.locator(".failures summary").first.press("Enter")
+            assert page.locator(".failures li:visible").count() > 1
+        page.locator(".revision > details > summary").first.click()
         assert page.locator("body").evaluate("e => e.scrollWidth <= innerWidth")
         page.locator("#preview").click()
         with page.expect_download() as pending:
             page.locator("#save").click()
         output = Path(pending.value.path()).read_text()
         assert "Checks for 032189da" in output and "Checks for fc914a25" in output
+        for href in page.locator(".failures a").evaluate_all("links => links.map(a=>a.href)"):
+            assert href in output
         print("PASS live PR and downloaded evidence")
     assert not errors, errors
     browser.close()

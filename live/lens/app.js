@@ -1,4 +1,4 @@
-import { verifyCommit, summarize } from "./ci.js";
+import { verifyCommit, summarize, groupLabel } from "./ci.js";
 import {
   repository,
   inspect,
@@ -7,6 +7,7 @@ import {
   review,
   decision,
   brief,
+  teamUpdate,
   comparison,
   issueLink,
 } from "./engine.js";
@@ -65,6 +66,38 @@ function external(title, href) {
   a.rel = "noreferrer";
   return a;
 }
+function failures(run) {
+  const section = el("div", undefined, "failures");
+  section.append(external(run.title + " ↗", run.url));
+  if (run.warning) section.append(el("p", run.warning));
+  if (run.groups.length) {
+    section.append(
+      el("p", "First reported failure per job. Open a step to compare logs."),
+    );
+    const groupList = (groups) => {
+      const list = el("ul");
+      for (const group of groups) {
+        const row = el("li");
+        row.append(el("strong", groupLabel(group)));
+        for (const job of group.jobs)
+          row.append(external(job.name + " ↗", job.url));
+        list.append(row);
+      }
+      return list;
+    };
+    const [first, ...rest] = run.groups;
+    section.append(groupList([first]));
+    if (rest.length) {
+      const details = el("details");
+      details.append(
+        el("summary", "Other failed steps (" + rest.length + ")"),
+        groupList(rest),
+      );
+      section.append(details);
+    }
+  }
+  return section;
+}
 function evidencePanel(ci, context) {
   const panel = el("div", undefined, "revision");
   const title = el(
@@ -79,6 +112,7 @@ function evidencePanel(ci, context) {
   if (!ci.rows.length && !ci.gaps.length)
     panel.append(el("p", "No visible results for this revision."));
   for (const gap of ci.gaps) panel.append(el("p", gap));
+  for (const run of ci.diagnostics) panel.append(failures(run));
   if (ci.rows.length) {
     const details = el("details");
     const more = el("summary", "View GitHub results");
@@ -205,6 +239,36 @@ function render() {
   }
   update();
 }
+function draftEdited() {
+  return $("draft").value !== $("draft").defaultValue;
+}
+function prepareDraft() {
+  const update = teamUpdate(data, items);
+  $("team").hidden = !update;
+  $("draft").defaultValue = $("draft").value = update;
+  $("draftStatus").textContent = "";
+}
+$("copyDraft").onclick = async () => {
+  const draft = $("draft");
+  const text = draft.value;
+  if (!text.trim()) {
+    draft.focus();
+    $("draftStatus").textContent = "Enter a message to copy.";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    if (text === draft.value) $("draftStatus").textContent = "Update copied.";
+  } catch {
+    draft.focus();
+    draft.select();
+    $("draftStatus").textContent =
+      "Text selected. Use your device’s Copy command.";
+  }
+};
+$("draft").oninput = () => {
+  $("draftStatus").textContent = "";
+};
 function load(next) {
   data = next;
   resolved.clear();
@@ -217,11 +281,15 @@ function load(next) {
       data.issues.length +
       " open issues scanned";
   render();
+  $("team").open = false;
+  prepareDraft();
 }
 function canReplace() {
   return (
-    (!resolved.size && !$("note").value.trim()) ||
-    confirm("Replace the current report and clear its notes and assumptions?")
+    (!resolved.size && !$("note").value.trim() && !draftEdited()) ||
+    confirm(
+      "Replace the current report and clear its notes, team draft and assumptions?",
+    )
   );
 }
 function busy(flag) {
@@ -247,20 +315,30 @@ $("tryPr").onclick = () => {
 };
 $("refresh").onclick = async () => {
   if (loading || !data.ci) return;
+  if (
+    draftEdited() &&
+    !confirm("Rechecking rebuilds your edited team update. Continue?")
+  )
+    return;
   const old = data.ci.label;
   busy(true);
   $("message").textContent = "Rechecking pinned commits…";
   const signal = AbortSignal.timeout(60000);
-  const read = (path) => github(data.repo + "/" + path, signal);
+  const read = (path, limit) =>
+    github(
+      data.repo + "/" + path,
+      limit ? AbortSignal.any([signal, limit]) : signal,
+    );
   try {
     const [current, prior] = await Promise.all([
-      verifyCommit(data.repo, data.head, read),
+      verifyCommit(data.repo, data.head, read, { includeJobs: true }),
       data.prior ? verifyCommit(data.repo, data.prior.sha, read) : null,
     ]);
     data.ci = current;
     data.prior = prior;
     showEvidence();
     update();
+    prepareDraft();
     $("fresh").textContent =
       old === current.label
         ? "Selected commit status unchanged."

@@ -128,6 +128,14 @@
               <button id="preview" class="primary">
                 Review &amp; export <span aria-hidden="true">↗</span>
               </button>
+              <details id="team" hidden>
+                <summary>Draft team update</summary>
+                <p>Uses observed results only. Notes and assumptions stay out. Copy to share manually. Recheck rebuilds this draft.</p>
+                <label for="draft">Edit update</label>
+                <textarea id="draft" rows="9" spellcheck="false"></textarea>
+                <button id="copyDraft">Copy update</button>
+                <p id="draftStatus" role="status"></p>
+              </details>
             </section>
           </aside>
         </div>
@@ -156,20 +164,23 @@
         cannot establish test coverage. Missing or truncated evidence prevents
         sign-off. The live report reads up to 100 Actions runs, latest checks
         and commit statuses per source per revision. These views can overlap.
+        For up to two failed workflows on the selected commit, we inspect up to
+        100 jobs per attempt and group the first reported failures by step name.
+        Matching names do not establish a common cause.
         Passing results do not establish branch requirements or deployment
         safety. Recheck refreshes the automated checks for the displayed commits
         only. Compare again for new commits, files or issues.
       </p>
       <p>
         Public lookups send the repository name, PR number and revisions to
-        GitHub. The example is fictional. Switching sources clears notes and
+        GitHub. The example is fictional. Switching sources clears drafts, notes and
         simulated changes after confirmation.
       </p>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>
     <dialog id="export" aria-labelledby="exportTitle">
       <h2 id="exportTitle">Decision brief</h2>
-      <pre id="text"></pre>
+      <pre id="text" tabindex="0" role="region" aria-label="Brief contents"></pre>
       <p id="copyStatus" role="status"></p>
       <div class="actions">
         <button id="close">Close</button><button id="save">Save .txt</button

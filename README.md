@@ -14,7 +14,7 @@ npm start
 
 Open [Release Lens](http://127.0.0.1:5173/lens/) or select **Open Release Lens** in Account Desk. Keep this private workspace on loopback.
 
-**Live walkthrough.** Choose **Try DealPilotAI PR #17** or paste [the PR URL](https://github.com/RafalW3bCraft/DealPilotAI/pull/17) with both ref fields blank. Expand GitHub results under the selected commit. The December 15 check showed eight failed jobs on [merge run 48300955553](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48300955553) and a separate [PR head run 48299410489](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48299410489). Results can change. Choose **Recheck** to refresh checks for the same revisions. Choose **Compare** to resolve the latest revisions and reload files and issues. Preview and save the brief to see both commit IDs, timestamps and linked evidence.
+**Live walkthrough.** Choose **Try DealPilotAI PR #17** or paste [the PR URL](https://github.com/RafalW3bCraft/DealPilotAI/pull/17) with both ref fields blank. Look for **Tests and coverage** under the selected commit. Follow either Python job to its failing step, then expand **View GitHub results** to inspect the other checks. The December 15 check showed eight failed jobs on [merge run 48300955553](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48300955553) and a separate [PR head run 48299410489](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48299410489). Results can change. Choose **Recheck** to refresh checks for the same revisions. Choose **Compare** to resolve the latest revisions and reload files and issues. Preview and save the brief to see both commit IDs, timestamps and linked evidence.
 
 **From Account Desk.** Open **MCP tools**, enter a public repository and choose **Prepare handoff**. Choose a recent commit under **Review a public commit in Release Lens**. Only the public repository name and commit ID are passed to the new tab. Review the selection and press **Compare**. Private GitHub activity is excluded.
 
@@ -30,6 +30,10 @@ A critical label on an open issue triggers a possible hold even if the issue is 
 
 **Automated checks.** For a merged pull request, assess the merge SHA and keep the original PR head as context. For open or unmerged requests, use the PR head. Each revision queries Actions workflows, latest check runs and combined commit statuses. The sources overlap and their counts must not be added. At most 100 records are read per source. Incomplete responses, skipped checks, pending work and missing evidence stay distinct. An observed failure forces **Hold**, even when every manual item is checked. **Visible checks passed** describes only returned results. It cannot establish whether all required checks ran. The anonymous API may limit access, especially after repeated comparisons. No workflow is triggered.
 
+**From a failed run to a handoff.** Release Lens looks up at most 100 jobs per attempt for the first two failed workflows returned for the selected revision. It checks the SHA, run and attempt, then groups jobs by the name of their first reported failing step. Matching step names are a starting point for investigation. Check the linked logs for causes. Unavailable details leave the failure in place. The full export includes the job links and any limitations.
+
+In the decision brief, open **Draft team update** for an editable, copy-only summary. It uses the observed assessment, highlights one failure group with up to two example jobs when available, and omits notes and simulated fixes. The draft stays separate from the audit export. Rechecking replaces the draft after confirming any edits.
+
 ### Verification
 
 Run `npm test` followed by `npm run build`. For optional browser regression tests, install Python Playwright and its Chromium browser, start the workspace and run `python scripts/lens_browser.py`. Set `LENS_LIVE=1` for a live repository comparison and `LENS_LIVE_PR=1` for the live pull request and downloaded brief. The browser tests cover four widths, keyboard navigation, the scenario reset, unsaved notes, exports, invalid input and simulated outages.
@@ -38,7 +42,7 @@ Run `npm test` followed by `npm run build`. For optional browser regression test
 
 Release Lens started during the December 2026 buildathon in `live/lens/`. The comparison engine, change map, PR and commit verification, public handoff links, what-if checks, export and associated tests are new. Account Desk at [5b3545d](https://github.com/RafalW3bCraft/account-desk/commit/5b3545d88c1a125c6d3bfdf240fa57debbda6b0c) supplied the existing workspace, build system, local server and a separate recent-activity handoff. The older integrations described below are outside the scope of this entry.
 
-Initial implementation, commit verification and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
+Initial implementation, commit verification, failed-step grouping, team drafts and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
 
 ---
 

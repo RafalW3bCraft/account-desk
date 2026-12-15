@@ -1,4 +1,4 @@
-import { verifyCommit, ciLines } from "./ci.js";
+import { verifyCommit, ciLines, groupLabel } from "./ci.js";
 // Normalize public GitHub data before computing or rendering any decision.
 export function repository(value) {
   const repo = value
@@ -61,7 +61,11 @@ export async function inspect(
       /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?$/i,
     );
   const repo = repository(match ? match[1] : input);
-  const read = (path) => get(repo + "/" + path, signal);
+  const read = (path, limit) =>
+    get(
+      repo + "/" + path,
+      limit && signal ? AbortSignal.any([signal, limit]) : limit || signal,
+    );
   let base = baseInput.trim() ? reference(baseInput) : "";
   let target = targetInput.trim() ? reference(targetInput) : "HEAD";
   let head, pull;
@@ -105,7 +109,7 @@ export async function inspect(
       (rows) => ({ rows }),
       (error) => ({ error }),
     ),
-    verifyCommit(repo, head, read),
+    verifyCommit(repo, head, read, { includeJobs: true }),
     pull && pull.original !== head
       ? verifyCommit(repo, pull.original, read)
       : null,
@@ -270,6 +274,48 @@ export function comparison(data) {
 }
 export function issueLink(data, number) {
   return "https://github.com/" + data.repo + "/issues/" + number;
+}
+// Short, observed-only counterpart to the full audit export. Never prefill
+// private notes or hypothetical fixes into a message intended for a team.
+export function teamUpdate(data, items) {
+  if (data.sample || data.ci?.sha !== data.head) return "";
+  const ci = data.ci;
+  const { status, count, pending } = decision(data, items, new Set());
+  const next =
+    ci.state === "failed"
+      ? ci.advice
+      : count
+        ? "Confirm whether the flagged issues block this release."
+        : data.warnings.length
+          ? "Resolve the evidence gaps before sign-off."
+          : !data.count
+            ? "Confirm the selected release range."
+            : ci.state !== "passed"
+              ? ci.advice
+              : pending[0]?.detail || ci.advice;
+  const run = ci.diagnostics?.find((r) => r.groups.length);
+  const group = run?.groups[0];
+  const incomplete =
+    ci.gaps.length ||
+    data.warnings.length ||
+    ci.diagnostics?.some((r) => r.warning);
+  return [
+    data.repo + " · " + data.head.slice(0, 8) + " · " + status,
+    "Checks at " + ci.time + " · " + ci.label,
+    ...(group
+      ? [
+          "One failing step: " + groupLabel(group),
+          ...group.jobs.slice(0, 2).map((job) => job.name + " · " + job.url),
+          run.url,
+        ]
+      : []),
+    ...(incomplete
+      ? ["Some evidence is incomplete. Verify against GitHub."]
+      : []),
+    next,
+    ci.url,
+    comparison(data),
+  ].join("\n");
 }
 export function brief(data, items, resolved, note) {
   const { status } = decision(data, items, resolved);

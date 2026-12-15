@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { verifyCommit, ciLines, summarize } from "../live/lens/ci.js";
-import { decision, brief, sample, review } from "../live/lens/engine.js";
+import {
+  decision,
+  brief,
+  sample,
+  review,
+  teamUpdate,
+} from "../live/lens/engine.js";
 const sha = "f".repeat(40),
   other = "e".repeat(40);
 const success = {
@@ -113,4 +119,123 @@ test("failure evidence preserves GitHub job links and cannot inject report lines
     "https://github.com/owner/repo/actions/runs/81/job/42",
   );
   assert.doesNotMatch(ciLines(ci).join("\n"), /\nInjected|\u202e/);
+});
+
+const step = {
+  number: 3,
+  name: "Tests and coverage",
+  status: "completed",
+  conclusion: "failure",
+};
+const job = {
+  ...failed,
+  id: 11,
+  run_id: 42,
+  name: "Python 3.13",
+  steps: [{ ...step, number: 5, name: "Cleanup" }, step],
+};
+async function inspectFailure(
+  jobs,
+  { runs = [failed], paths = [], count = jobs?.length, status } = {},
+) {
+  return verifyCommit(
+    "owner/repo",
+    sha,
+    async (path, signal) => {
+      if (path.includes("/jobs?")) {
+        paths.push(path);
+        if (status) throw Object.assign(Error(), { status });
+        return { total_count: count, jobs };
+      }
+      if (path.startsWith("actions/"))
+        return { total_count: runs.length, workflow_runs: runs };
+      if (path.includes("check-runs"))
+        return { total_count: 0, check_runs: [] };
+      return { sha, total_count: 0, statuses: [] };
+    },
+    { includeJobs: true },
+  );
+}
+test("one first failing step per job, matched by run, attempt and SHA", async () => {
+  const paths = [];
+  const ci = await inspectFailure(
+    [
+      job,
+      { ...job, id: 12, name: "Python 3.14", html_url: "https://invalid.test" },
+      { ...job, id: 13, conclusion: "success" },
+    ],
+    { paths },
+  );
+  assert.deepEqual(paths, ["actions/runs/42/attempts/1/jobs?per_page=100"]);
+  const [run] = ci.diagnostics;
+  assert.equal(run.warning, "");
+  assert.equal(run.groups.length, 1);
+  assert.equal(run.groups[0].jobs.length, 2);
+  const output = ciLines(ci).join("\n");
+  assert.match(output, /Tests and coverage · 2 jobs/);
+  assert.match(
+    output,
+    /https:\/\/github.com\/owner\/repo\/actions\/runs\/42\/job\/12#step:3:1/,
+  );
+  assert.doesNotMatch(output, /Cleanup|invalid.test/);
+  assert.deepEqual(summarize(ci), ["Actions · 1 failed"]);
+});
+test("stale and duplicate jobs are excluded and incomplete coverage disclosed", async () => {
+  const ci = await inspectFailure([
+    job,
+    job,
+    null,
+    ...[
+      { head_sha: other },
+      { run_id: 43 },
+      { run_attempt: 2 },
+      { id: -1 },
+    ].map((fields) => ({ ...job, id: 88, name: "unrelated", ...fields })),
+  ]);
+  assert.equal(ci.diagnostics[0].groups[0].jobs.length, 1);
+  assert.match(ci.diagnostics[0].warning, /Incomplete/);
+  assert.doesNotMatch(ciLines(ci).join("\n"), /unrelated/);
+});
+test("missing steps, job quota, invalid data and truncated pages cannot erase a hold", async () => {
+  for (const ci of [
+    await inspectFailure([{ ...job, steps: null }]),
+    await inspectFailure([], { status: 429 }),
+    await inspectFailure(null),
+    await inspectFailure([job], { count: 300 }),
+  ]) {
+    assert.equal(ci.label, "Hold");
+    assert.ok(ci.diagnostics[0].warning);
+    assert.match(ciLines(ci).join("\n"), /Limitation:/);
+  }
+});
+test("bounded detail requests apply to the selected revision only and honor reruns", async () => {
+  const paths = [];
+  const ci = await inspectFailure([job], {
+    runs: [
+      failed,
+      { ...failed, run_attempt: 2 },
+      { ...failed, id: 43 },
+      { ...failed, id: 44 },
+    ],
+    paths,
+  });
+  assert.equal(paths.length, 2);
+  assert.match(paths[0], /attempts\/2/);
+  assert.equal(ci.diagnostics[0].groups.length, 0);
+  assert.match(ci.gaps.join(" "), /two failed/);
+  assert.deepEqual((await verify({ actions: [failed] })).diagnostics, []);
+});
+test("team update includes only pinned observations and sanitized job details", async () => {
+  const ci = await inspectFailure([
+    { ...job, name: "Tests\nforged\u2028line" },
+  ]);
+  const data = { ...sample, head: sha, baseSha: other, sample: false, ci };
+  const { items } = review(data);
+  const draft = teamUpdate(data, items);
+  assert.match(draft, /Tests and coverage · 1 job/);
+  assert.match(draft, /Tests forged line/);
+  assert.match(draft, /Hold/);
+  assert.doesNotMatch(draft, /assumed|what-if/i);
+  assert.equal(teamUpdate({ ...data, head: other }, items), "");
+  assert.equal(teamUpdate(sample, items), "");
 });

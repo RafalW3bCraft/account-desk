@@ -601,3 +601,29 @@ pre {
 #fresh:empty {
   margin: 0;
 }
+.failures {
+  margin: 12px 0;
+  border-left: 3px solid #b24a31;
+  padding: 6px 0 0 14px;
+}
+.failures ul {
+  max-height: none;
+  overflow: visible;
+  margin-top: 10px;
+}
+.failures li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 0.92rem;
+  padding: 10px 0;
+}
+.failures li a {
+  padding: 4px 0;
+}
+#team summary {
+  padding: 8px 0;
+}
+#copyDraft {
+  width: 100%;
+  margin-top: 8px;
+}

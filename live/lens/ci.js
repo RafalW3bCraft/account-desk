@@ -41,7 +41,10 @@ const outcomes = {
 };
 function clean(value) {
   return String(value)
-    .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(
+      /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+      " ",
+    )
     .slice(0, 220);
 }
 function classify(row, legacy) {
@@ -113,7 +116,105 @@ export function summarize(ci) {
   });
 }
 
-export async function verifyCommit(repo, sha, read) {
+// Optional diagnostic detail never changes the selected revision's verdict.
+// Pin the attempt as well as the run so a rerun can't silently replace logs.
+async function inspectJobs(repo, sha, run, read) {
+  const path = "actions/runs/" + run.id + "/attempts/" + run.run_attempt;
+  const url = "https://github.com/" + repo + "/" + path;
+  const title =
+    clean(run.name || "Workflow") +
+    " · run " +
+    run.id +
+    " · attempt " +
+    run.run_attempt;
+  const result = { title, url, groups: [], warning: "" };
+  let doc;
+  try {
+    doc = await read(path + "/jobs?per_page=100", AbortSignal.timeout(8000));
+  } catch (err) {
+    result.warning = [403, 429].includes(err?.status)
+      ? "Job details limited by GitHub access or quota."
+      : "Job details unavailable. Open the run to inspect its logs.";
+    return result;
+  }
+  if (!Array.isArray(doc?.jobs)) {
+    result.warning = "Job details unavailable. Check the run on GitHub.";
+    return result;
+  }
+  const groups = new Map(),
+    seen = new Set();
+  let partial = doc.total_count !== doc.jobs.length || doc.jobs.length >= 100;
+  for (const job of doc.jobs.slice(0, 100)) {
+    if (
+      !job ||
+      job.head_sha !== sha ||
+      job.run_id !== run.id ||
+      job.run_attempt !== run.run_attempt ||
+      !Number.isSafeInteger(job.id) ||
+      job.id < 1 ||
+      seen.has(job.id)
+    ) {
+      partial = true;
+      continue;
+    }
+    seen.add(job.id);
+    if (!isFailure({ result: classify(job, false) })) continue;
+    const step = Array.isArray(job.steps)
+      ? job.steps
+          .filter(
+            (s) =>
+              s &&
+              Number.isSafeInteger(s.number) &&
+              s.number > 0 &&
+              isFailure({ result: classify(s, false) }),
+          )
+          .sort((a, b) => a.number - b.number)[0]
+      : null;
+    // Count a job once, even when both a build and its cleanup failed.
+    const key =
+      typeof step?.name === "string" && step.name.trim() ? step.name : null;
+    if (!key) partial = true;
+    if (!groups.has(key))
+      groups.set(key, {
+        step: key ? clean(key) : "Failed step unavailable",
+        jobs: [],
+      });
+    groups.get(key).jobs.push({
+      name: clean(job.name || "Job " + job.id),
+      url:
+        "https://github.com/" +
+        repo +
+        "/actions/runs/" +
+        run.id +
+        "/job/" +
+        job.id +
+        (step ? "#step:" + step.number + ":1" : ""),
+    });
+  }
+  result.groups = [...groups.values()].sort(
+    (a, b) => b.jobs.length - a.jobs.length,
+  );
+  if (!groups.size || partial)
+    result.warning = "Incomplete job details. Check the full workflow run.";
+  return result;
+}
+
+export function groupLabel(group) {
+  return (
+    group.step +
+    " · " +
+    group.jobs.length +
+    (group.jobs.length === 1 ? " job" : " jobs")
+  );
+}
+
+export async function verifyCommit(
+  repo,
+  sha,
+  read,
+  { includeJobs = false } = {},
+) {
+  const runs = [];
   const result = await Promise.allSettled(
     sources.map(async ([, , path]) => read(path(sha))),
   );
@@ -159,6 +260,16 @@ export async function verifyCommit(repo, sha, read) {
         seen.set(row.id, row);
     }
     for (const row of seen.values()) {
+      if (
+        includeJobs &&
+        source === "Actions" &&
+        isFailure({ result: classify(row, false) })
+      ) {
+        if (Number.isSafeInteger(row.run_attempt) && row.run_attempt > 0)
+          runs.push(row);
+        else
+          gaps.push("Workflow attempt missing. Verify failed steps on GitHub.");
+      }
       rows.push({
         source,
         name: clean((legacy ? row.context : row.name) || source + " " + row.id),
@@ -167,6 +278,11 @@ export async function verifyCommit(repo, sha, read) {
       });
     }
   }
+  if (runs.length > 2)
+    gaps.push("Job details limited to two failed workflows.");
+  const diagnostics = await Promise.all(
+    runs.slice(0, 2).map((run) => inspectJobs(repo, sha, run, read)),
+  );
   const failed = rows.some(isFailure);
   const state = failed
     ? "failed"
@@ -186,6 +302,7 @@ export async function verifyCommit(repo, sha, read) {
     label,
     advice,
     rows,
+    diagnostics,
     gaps: [...new Set(gaps)],
     time: new Date().toISOString(),
     url: "https://github.com/" + repo + "/commit/" + sha,
@@ -199,6 +316,15 @@ export function ciLines(ci) {
     ci.advice,
     ...summarize(ci),
     ...ci.gaps.map((g) => "Limitation: " + g),
+    ...(ci.diagnostics || []).flatMap((run) => [
+      "First reported failure per job · " + run.title,
+      run.url,
+      ...(run.warning ? ["Limitation: " + run.warning] : []),
+      ...run.groups.flatMap((group) => [
+        groupLabel(group),
+        ...group.jobs.map((job) => "  " + job.name + " · " + job.url),
+      ]),
+    ]),
     ...ci.rows.map(
       (r) => r.source + " · " + r.result + " · " + r.name + "\n" + r.url,
     ),
