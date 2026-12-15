@@ -43,6 +43,12 @@ Run `npm test` followed by `npm run build`. For optional browser regression test
 Release Lens started during the December 2026 buildathon in `live/lens/`. The comparison engine, change map, PR and commit verification, public handoff links, what-if checks, export and associated tests are new. Account Desk at [5b3545d](https://github.com/RafalW3bCraft/account-desk/commit/5b3545d88c1a125c6d3bfdf240fa57debbda6b0c) supplied the existing workspace, build system, local server and a separate recent-activity handoff. The older integrations described below are outside the scope of this entry.
 
 Initial implementation, commit verification, failed-step grouping, team drafts and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
+=======
+# Account Desk · Dark Factory preparation
+
+**[Open the BAND setup and verification guide](FACTORY.md)** · [Planner](mandates/planner.md) · [Builder](mandates/builder.md) · [Checker](mandates/checker.md)
+
+**Team void · Exposure track.** This is the factory preparation branch. Follow the guide above to prepare the actual seat files. The judged run must start with an empty result repository. The application documented below predates the event and is excluded from the judged work.
 
 ---
 
