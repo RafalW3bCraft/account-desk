@@ -1,7 +1,7 @@
 # FACTORY.md
 
-How this factory works, what it cost, and how it catches bad work. Another team could stand
-it up from this file and `mandates/`.
+Team **void**, track **exposure**. How this factory works, what it cost, and how it catches
+bad work. Another team could stand it up from this file and `mandates/`.
 
 ## The band
 
@@ -84,12 +84,14 @@ Token use is in `usage.json`, read from the seats' session logs by
 
 | Model | Output tokens | Input tokens | Cache reads | Sessions |
 |---|---:|---:|---:|---:|
-| `deepseek-v4p1-flash-1017-ultrafast` | 859,307 | 5,175,815 | 506,340,074 | 4 |
-| `glm-5p3-flash` | 72,679 | 2,230,140 | 19,565,556 | 4 |
+| `deepseek-v4p1-flash-1017-ultrafast` | 812,360 | 4,326,193 | 457,056,576 | 3 |
+| `glm-5p3-flash` | 49,220 | 2,070,136 | 16,197,508 | 3 |
 
-`usage.json` counts the sessions that touched this workspace. The Builder and Checker run in
-their own working directories, so their sessions are reported here by model rather than
-individually.
+`usage.json` counts the three seat sessions that touched this workspace, from 11:35 to 15:05
+UTC. The seats' Claude Code is configured with the account's routing model (`auto`, shown in
+Claude Code as `auto[1m]`); that routing served `deepseek-v4p1-flash-1017-ultrafast` for most
+requests and `glm-5p3-flash` for the rest, which is why both appear. The mandates name the
+dominant routed id. The operator's own session was excluded with `harness usage --exclude`.
 
 Wall clock: the four stages ran in one afternoon, from the first dispatch at 11:36 to the last
 stage's verification at 14:26 (UTC), including three fix rounds. The two longest single waits
@@ -130,8 +132,23 @@ the specification rather than to the probe.
   row equality against the unfiltered API prefix rather than by inspecting the page's request
   URL; recorded rather than assumed.
 
-## Reusing this factory
+## Operator assistance (disclosed)
 
+The factory ran without human steering: one owner message dispatched the whole job, and no
+human posted a hint, approval, fix or rerun between the dispatch and the final report. The
+owner's role was limited to the logistics the organizer guide assigns to the human:
+
+- Installed BAND Desktop 0.6.3, Docker and FFmpeg on the host, signed in, and created the
+  three seats from the generated mandates before the run.
+- Brought the three stopped seat workers online once (no message sent) because the room was
+  created after the seats had been parked; the dispatch then delivered normally.
+- Supplied the unchanged full-session room download as `room.json` when the Planner asked.
+- Regenerated `usage.json` with `harness usage --exclude` so the operator's own session is not
+  counted, and prepared this README/FACTORY revision from the room's recorded evidence.
+
+No service code was written, reviewed or patched by the human or by the operator.
+
+## Reusing this factory
 Point the Planner at a different problem: change the specification path and the result
 repository in the dispatch, keep the mandates, and the same loop runs. The mandates name no
 endpoint, field or error code from this track — they describe ownership, handoff, rejection
