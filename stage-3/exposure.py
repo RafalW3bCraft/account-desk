@@ -850,7 +850,9 @@ class ExposureService:
                         epoch: int):
             """A set of one deployment's upgrades, allowed together, that closes `key`."""
             if not has_requirements[deployment_id]:
-                return {key: targets[0][1]}
+                for _, version in targets:
+                    if not needs(key, version):
+                        return {key: version}
 
             def newer(package: str):
                 if package not in running[deployment_id] or package in done:
@@ -912,7 +914,9 @@ class ExposureService:
                 for vkey, version in targets:
                     if room <= 0 and (key.startswith("plain/") or vkey not in in_group):
                         continue
-                    if not fast:
+                    # The release being moved to may require something the deployment
+                    # does not run, so "no requirements now" is not enough.
+                    if not fast or needs(key, version):
                         marker = (deployment_id, epoch, key, vkey)
                         allowed = valid.get(marker)
                         if allowed is None:
