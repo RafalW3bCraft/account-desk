@@ -3,6 +3,11 @@ const read = (name) => readFile("live/" + name, "utf8");
 const files = {};
 for (const [path, name, type] of [
   ["/", "index.html", "text/html"],
+  ["/lens/", "lens/index.html", "text/html"],
+  ["/lens/app.js", "lens/app.js", "text/javascript"],
+  ["/lens/ci.js", "lens/ci.js", "text/javascript"],
+  ["/lens/engine.js", "lens/engine.js", "text/javascript"],
+  ["/lens/lens.css", "lens/lens.css", "text/css"],
   ["/app.js", "app.js", "text/javascript"],
   ["/styles.css", "styles.css", "text/css"],
 ]) {

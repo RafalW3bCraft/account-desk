@@ -1221,7 +1221,14 @@ export default {
     if (req.method === "GET" && Object.hasOwn(files, u.pathname)) {
       const [content, type] = files[u.pathname];
       return new Response(content, {
-        headers: { ...headers, "content-type": type },
+        headers: {
+          ...headers,
+          "content-type": type,
+          ...(u.pathname === "/lens/" && {
+            "content-security-policy":
+              "default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+          }),
+        },
       });
     }
     const rpc = u.pathname === "/mcp";

@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Release Lens · Account Desk</title>
+    <link rel="stylesheet" href="./lens.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="rail">
+        <a href="/" id="desk"
+          ><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="8" fill="#cefb83" />
+            <path fill="#143832" d="M7 8h7v16H7zm10 0h8v7h-8zm0 10h8v6h-8z" />
+          </svg>
+          Account Desk</a
+        >
+        <span class="slash">/</span>Release Lens
+        <button id="about">How it works</button>
+      </div>
+    </header>
+    <main>
+      <div class="intro">
+        <div>
+          <h1>Release review</h1>
+          <p>
+            Paste a pull request or compare two revisions to see which checks
+            ran.
+          </p>
+        </div>
+        <button id="sample">Load example</button>
+      </div>
+      <form id="search">
+        <label
+          >Public repository or PR URL<input
+            id="repo"
+            spellcheck="false"
+            required
+            value="RafalW3bCraft/account-desk"
+            maxlength="180"
+            placeholder="owner/repo or GitHub PR URL"
+        /></label>
+        <label
+          >Base tag, branch or SHA<input
+            id="base"
+            spellcheck="false"
+            placeholder="Latest release"
+            maxlength="151"
+        /></label>
+        <label
+          >Candidate ref<input
+            id="target"
+            spellcheck="false"
+            placeholder="Default branch"
+            maxlength="151"
+        /></label>
+        <button class="primary" id="run">
+          Compare <span aria-hidden="true">→</span>
+        </button>
+      </form>
+      <div class="hint">
+        <button type="button" id="tryPr">Try DealPilotAI PR #17</button
+        ><span>Uses live public GitHub data</span>
+      </div>
+      <p id="message" role="status"></p>
+      <section id="report" aria-label="Release comparison">
+        <div class="context">
+          <span id="mode"></span><strong id="name"></strong
+          ><span id="range"></span
+          ><a id="diff" target="_blank" rel="noreferrer">View comparison ↗</a>
+        </div>
+        <div id="warnings" role="status"></div>
+        <div class="columns">
+          <div>
+            <section class="card" id="ci" hidden>
+              <div class="section-title">
+                <h2>Commit checks</h2>
+                <button id="refresh">Recheck</button>
+              </div>
+              <p id="scope"></p>
+              <div id="evidence"></div>
+              <p id="fresh" role="status"></p>
+            </section>
+            <section class="card" id="impact">
+              <div class="section-title">
+                <h2>Change map</h2>
+                <span id="numbers"></span>
+              </div>
+              <div id="bar" aria-hidden="true"></div>
+              <div id="legend"></div>
+              <details id="paths">
+                <summary>Explore files</summary>
+                <ul id="files" tabindex="0" aria-label="Changed files"></ul>
+              </details>
+            </section>
+            <section class="card">
+              <div class="section-title">
+                <h2>Manual review</h2>
+                <span id="remaining"></span>
+              </div>
+              <p>
+                Check an item to simulate resolving it. GitHub stays unchanged.
+              </p>
+              <div id="checks"></div>
+            </section>
+          </div>
+          <aside>
+            <section class="verdict" aria-live="polite">
+              <div class="eyebrow" id="scenario"></div>
+              <h2 id="status"></h2>
+              <p id="reason"></p>
+              <div class="meter" id="meter" aria-hidden="true"></div>
+              <div id="progress"></div>
+              <button id="reset">Reset scenario</button>
+            </section>
+            <section class="card handoff">
+              <h2>Decision brief</h2>
+              <p>Include the evidence, assumptions and your next step.</p>
+              <label for="note">Maintainer notes</label>
+              <textarea
+                id="note"
+                rows="3"
+                maxlength="3000"
+                placeholder="Who will verify the fix?"
+              ></textarea>
+              <button id="preview" class="primary">
+                Review &amp; export <span aria-hidden="true">↗</span>
+              </button>
+              <details id="team" hidden>
+                <summary>Draft team update</summary>
+                <p>Uses observed results only. Notes and assumptions stay out. Copy to share manually. Recheck rebuilds this draft.</p>
+                <label for="draft">Edit update</label>
+                <textarea id="draft" rows="9" spellcheck="false"></textarea>
+                <button id="copyDraft">Copy update</button>
+                <p id="draftStatus" role="status"></p>
+              </details>
+            </section>
+          </aside>
+        </div>
+      </section>
+      <footer>
+        Read-only GitHub access · No tokens required · Notes stay in this tab
+      </footer>
+    </main>
+    <dialog id="help" aria-labelledby="helpTitle">
+      <h2 id="helpTitle">How Release Lens works</h2>
+      <p>
+        Paste a public GitHub pull request URL and leave both refs blank to
+        review the merge or, for an unmerged PR, its head. Alternatively,
+        compare two public GitHub refs. The candidate defaults to the
+        repository’s default branch. Without a base, we use the latest published
+        release, or up to ten commits of history if there is no release.
+      </p>
+      <p>
+        We inspect changed paths and up to 100 recent open issue and pull
+        request records. Only issues with critical, blocker, release blocker, P0
+        or priority: critical labels trigger a hold. These issues may be
+        unrelated to the release.
+      </p>
+      <p>
+        Access, delivery and database changes prompt targeted checks. File names
+        cannot establish test coverage. Missing or truncated evidence prevents
+        sign-off. The live report reads up to 100 Actions runs, latest checks
+        and commit statuses per source per revision. These views can overlap.
+        For up to two failed workflows on the selected commit, we inspect up to
+        100 jobs per attempt and group the first reported failures by step name.
+        Matching names do not establish a common cause.
+        Passing results do not establish branch requirements or deployment
+        safety. Recheck refreshes the automated checks for the displayed commits
+        only. Compare again for new commits, files or issues.
+      </p>
+      <p>
+        Public lookups send the repository name, PR number and revisions to
+        GitHub. The example is fictional. Switching sources clears drafts, notes and
+        simulated changes after confirmation.
+      </p>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </dialog>
+    <dialog id="export" aria-labelledby="exportTitle">
+      <h2 id="exportTitle">Decision brief</h2>
+      <pre id="text" tabindex="0" role="region" aria-label="Brief contents"></pre>
+      <p id="copyStatus" role="status"></p>
+      <div class="actions">
+        <button id="close">Close</button><button id="save">Save .txt</button
+        ><button id="copy" class="primary">Copy brief</button>
+      </div>
+    </dialog>
+  </body>
+</html>
