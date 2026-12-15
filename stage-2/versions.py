@@ -6,6 +6,7 @@ Anything that is not a version of that ecosystem raises `ValueError`.
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 
@@ -30,9 +31,15 @@ _TEN_DIGITS = re.compile(r"[0-9]{10}")
 
 def order(ecosystem: str, text) -> tuple:
     """What a version of `ecosystem` sorts by; `ValueError` for anything else."""
-    if ecosystem not in ECOSYSTEMS:
-        raise ValueError(f"unknown ecosystem {ecosystem!r}")
-    if not isinstance(text, str) or not text.isascii() or len(text) > LONGEST:
+    if not isinstance(ecosystem, str) or not isinstance(text, str):
+        raise ValueError(f"not a version: {ecosystem!r} {text!r}")
+    return _order(ecosystem, text)
+
+
+@functools.lru_cache(maxsize=None)
+def _order(ecosystem: str, text: str) -> tuple:
+    """The parsed order of one version; parsing is the expensive part of a plan."""
+    if ecosystem not in ECOSYSTEMS or not text.isascii() or len(text) > LONGEST:
         raise ValueError(f"not a {ecosystem} version: {text!r}")
     return _ORDERS[ecosystem](text)
 
