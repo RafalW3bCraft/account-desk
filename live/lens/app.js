@@ -1,5 +1,8 @@
+import { verifyCommit, summarize } from "./ci.js";
 import {
+  repository,
   inspect,
+  github,
   sample,
   review,
   decision,
@@ -25,18 +28,25 @@ function update() {
     ? "What-if scenario"
     : "Source assessment";
   $("status").textContent = status;
-  $("reason").textContent = count
-    ? count +
-      " possible release blocker" +
-      (count === 1 ? "" : "s") +
-      ". Check issue relevance before shipping."
-    : data.warnings.length
-      ? "Resolve gaps in the evidence before making a decision."
-      : !data.count
-        ? "The selected base has no new commits ahead of it."
-        : pending.length
-          ? pending[0].detail
-          : "No outstanding rule checks. Verify CI and confirm with the release owner.";
+  $("reason").textContent =
+    data.ci?.state === "failed"
+      ? data.ci.advice
+      : count
+        ? count +
+          " possible release blocker" +
+          (count === 1 ? "" : "s") +
+          ". Check issue relevance before shipping."
+        : data.warnings.length
+          ? "Resolve gaps in the evidence before making a decision."
+          : !data.count
+            ? "The selected base has no new commits ahead of it."
+            : data.ci && data.ci.state !== "passed"
+              ? data.ci.advice
+              : pending.length
+                ? pending[0].detail
+                : data.ci?.advice ||
+                  "Example only. Confirm real checks with the release owner.";
+  $("meter").hidden = !items.length;
   $("remaining").textContent = pending.length + " open";
   $("meter").replaceChildren(
     ...items.map((i) =>
@@ -45,10 +55,71 @@ function update() {
   );
   $("progress").textContent = items.length
     ? resolved.size + " of " + items.length + " assumed resolved"
-    : "No rules matched";
+    : "No manual review items";
   $("reset").hidden = !resolved.size;
 }
+function external(title, href) {
+  const a = el("a", title);
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noreferrer";
+  return a;
+}
+function evidencePanel(ci, context) {
+  const panel = el("div", undefined, "revision");
+  const title = el(
+    "h3",
+    context ? "PR head · context only" : "Selected commit",
+  );
+  title.append(" ", external(ci.sha.slice(0, 8) + " ↗", ci.url));
+  const label = el("strong", ci.label, "signal " + ci.state);
+  panel.append(title, label);
+  for (const summary of summarize(ci))
+    panel.append(el("p", summary, "breakdown"));
+  if (!ci.rows.length && !ci.gaps.length)
+    panel.append(el("p", "No visible results for this revision."));
+  for (const gap of ci.gaps) panel.append(el("p", gap));
+  if (ci.rows.length) {
+    const details = el("details");
+    const more = el("summary", "View GitHub results");
+    more.setAttribute(
+      "aria-label",
+      "View GitHub results for " + ci.sha.slice(0, 8),
+    );
+    details.append(more);
+    const list = el("ul");
+    list.tabIndex = 0;
+    list.setAttribute("aria-label", "Results for " + ci.sha.slice(0, 8));
+    for (const row of ci.rows) {
+      const li = el("li");
+      li.append(
+        external(row.source + " · " + row.name + " ↗", row.url),
+        el("small", row.result.replaceAll("_", " ")),
+      );
+      list.append(li);
+    }
+    details.append(list);
+    panel.append(details);
+  }
+  return panel;
+}
+function showEvidence() {
+  $("ci").hidden = !data.ci;
+  $("fresh").textContent = "";
+  $("evidence").replaceChildren();
+  if (!data.ci) return;
+  $("scope").replaceChildren();
+  if (data.pull)
+    $("scope").append(
+      external("PR #" + data.pull.number + " ↗", data.pull.url),
+      " · ",
+    );
+  $("scope").append("Checked " + new Date(data.ci.time).toLocaleString());
+  $("evidence").append(evidencePanel(data.ci, false));
+  if (data.prior) $("evidence").append(evidencePanel(data.prior, true));
+}
 function render() {
+  showEvidence();
   const { groups, items: list } = review(data);
   items = list;
   $("mode").textContent = data.sample ? "Example" : "GitHub";
@@ -60,7 +131,10 @@ function render() {
   if (!data.sample) $("diff").href = comparison(data);
   $("warnings").replaceChildren(...data.warnings.map((w) => el("p", w)));
   $("numbers").textContent =
-    data.count + " commits ahead · " + data.files.length + " files";
+    data.count +
+    (data.count === 1 ? " commit ahead · " : " commits ahead · ") +
+    data.files.length +
+    (data.files.length === 1 ? " file" : " files");
   $("bar").replaceChildren();
   $("legend").replaceChildren();
   $("files").replaceChildren();
@@ -154,10 +228,52 @@ function busy(flag) {
   loading = flag;
   $("report").inert = flag;
   $("report").setAttribute("aria-busy", String(flag));
-  for (const id of ["run", "sample", "repo", "base", "target"])
+  for (const id of [
+    "run",
+    "sample",
+    "repo",
+    "base",
+    "target",
+    "tryPr",
+    "refresh",
+  ])
     $(id).disabled = flag;
-  $("run").textContent = flag ? "Comparing…" : "Compare →";
+  $("run").textContent = flag ? "Reading…" : "Compare →";
 }
+$("tryPr").onclick = () => {
+  $("repo").value = "https://github.com/RafalW3bCraft/DealPilotAI/pull/17";
+  $("base").value = $("target").value = "";
+  $("search").requestSubmit();
+};
+$("refresh").onclick = async () => {
+  if (loading || !data.ci) return;
+  const old = data.ci.label;
+  busy(true);
+  $("message").textContent = "Rechecking pinned commits…";
+  const signal = AbortSignal.timeout(60000);
+  const read = (path) => github(data.repo + "/" + path, signal);
+  try {
+    const [current, prior] = await Promise.all([
+      verifyCommit(data.repo, data.head, read),
+      data.prior ? verifyCommit(data.repo, data.prior.sha, read) : null,
+    ]);
+    data.ci = current;
+    data.prior = prior;
+    showEvidence();
+    update();
+    $("fresh").textContent =
+      old === current.label
+        ? "Selected commit status unchanged."
+        : old + " → " + current.label;
+    $("message").textContent =
+      "Checks refreshed for the displayed commits. Files and issues from " +
+      new Date(data.time).toLocaleString() +
+      ".";
+  } finally {
+    busy(false);
+    $("refresh").focus();
+  }
+};
 $("search").onsubmit = async (event) => {
   event.preventDefault();
   if (loading || !canReplace()) return;
@@ -165,7 +281,7 @@ $("search").onsubmit = async (event) => {
     base = $("base").value,
     target = $("target").value;
   busy(true);
-  $("message").textContent = "Reading GitHub commits and issues…";
+  $("message").textContent = "Reading GitHub commits, checks and issues…";
   try {
     load(
       await inspect(repo, base, AbortSignal.timeout(60000), undefined, target),
@@ -186,6 +302,7 @@ $("search").onsubmit = async (event) => {
       ".";
   } finally {
     busy(false);
+    $("run").focus({ preventScroll: true });
   }
 };
 $("sample").onclick = () => {
@@ -234,3 +351,24 @@ $("save").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 };
 load(sample);
+
+// A public Account Desk handoff preselects a revision. Only Compare fetches it.
+const handoff = new URLSearchParams(location.hash.slice(1));
+if (handoff.has("repository") || handoff.has("sha")) {
+  try {
+    const repo = repository(handoff.get("repository") || "");
+    const sha = handoff.get("sha") || "";
+    if (!/^[a-f0-9]{40}$/i.test(sha)) throw Error("Invalid selection");
+    $("repo").value = repo;
+    $("target").value = sha;
+    $("message").textContent =
+      "Selected " +
+      repo +
+      " at " +
+      sha.slice(0, 8) +
+      ". Choose Compare to replace the fictional example.";
+  } catch {
+    $("message").textContent =
+      "Invalid handoff. Enter a public repository to replace the example.";
+  }
+}

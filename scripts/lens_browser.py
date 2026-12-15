@@ -14,7 +14,42 @@ with sync_playwright() as playwright:
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto("http://127.0.0.1:" + os.getenv("PORT", "5173") + "/")
-    page.locator('a[href="/lens/"]').click()
+    page.locator('nav a[href="#mcp"]').click()
+    pinned = "a" * 40
+
+    def public_handoff(route):
+        payload = route.request.post_data_json
+        if payload.get("op") != "builtin":
+            route.continue_()
+            return
+        message = payload["message"]
+        result = {
+            "server/discover": {"supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}},
+            "tools/list": {"tools": [{"name": "project_handoff", "annotations": {"readOnlyHint": True}}]},
+            "tools/call": {"structuredContent": {
+                "repository": "acme/tools", "source": "Public GitHub API",
+                "retrievedAt": "2026-12-15T00:00:00Z", "openItemsRead": 0, "issues": [],
+                "commits": [{"sha": pinned, "subject": "public test", "url": "https://github.com/acme/tools/commit/" + pinned}],
+            }},
+        }[message["method"]]
+        route.fulfill(json={"id": message["id"], "jsonrpc": "2.0", "result": result})
+
+    page.route("**/api", public_handoff)
+    page.locator("#publicRepo").fill("acme/tools")
+    page.locator('button[value="project_handoff"]').click()
+    with page.expect_popup() as popup:
+        page.get_by_role("link", name="Review aaaaaaaa").click(timeout=5000)
+    lens = popup.value
+    lens.locator("#check-issue-482").wait_for(timeout=6000)
+    assert lens.locator("#target").input_value() == pinned
+    assert lens.locator("#repo").input_value() == "acme/tools"
+    assert "fictional example" in lens.locator("#message").inner_text()
+    lens.close()
+    page.locator("#publicRepo").fill("other/tools")
+    assert not page.get_by_role("link", name="Review aaaaaaaa").count()
+    page.unroute("**/api")
+    print("PASS public revision handoff and invalidation")
+    page.locator('nav a[href="/lens/"]').click()
     page.locator("#check-issue-482").wait_for()
     for width in (1366, 768, 375, 320):
         page.set_viewport_size({"width": width, "height": 860})
@@ -55,6 +90,69 @@ with sync_playwright() as playwright:
     assert "Still showing" in page.locator("#message").inner_text()
     page.unroute("https://api.github.com/**")
     print("PASS bad input and network failure")
+    # A PR with a failed head and a merge that has no results yet.
+    base, head, merge = ("b" * 40, "c" * 40, "d" * 40)
+    mode = "missing"
+
+    def handle(route):
+        path = route.request.url.split("/repos/acme/tools/")[-1]
+        if path == "pulls/17":
+            body = {"number": 17, "merged": True, "base": {"sha": base},
+                    "head": {"sha": head}, "merge_commit_sha": merge}
+        elif path == f"compare/{base}...{merge}":
+            body = {"ahead_by": 1, "behind_by": 0,
+                    "files": [{"filename": "migration.sql", "additions": 3, "deletions": 0}]}
+        elif path.startswith("issues?"):
+            body = []
+        elif path.startswith("actions/"):
+            body = {"total_count": 0, "workflow_runs": []}
+        elif "/check-runs?" in path:
+            sha = path.split("/")[1]
+            if sha == merge and mode == "outage":
+                route.abort()
+                return
+            rows = [] if sha == merge and mode == "missing" else [
+                {"head_sha": sha, "id": 29, "status": "completed",
+                 "conclusion": "failure" if sha == head else mode, "name": "Build <b>example</b>"}
+            ]
+            body = {"total_count": len(rows), "check_runs": rows}
+        elif "/status?" in path:
+            body = {"sha": path.split("/")[1], "total_count": 0, "statuses": []}
+        else:
+            raise AssertionError(path)
+        route.fulfill(json=body, headers={"Access-Control-Allow-Origin": "*"})
+
+    page.route("https://api.github.com/**", handle)
+    page.locator("#repo").fill("https://github.com/acme/tools/pull/17")
+    page.locator("#repo").press("Enter")
+    page.locator("#ci").wait_for()
+    assert page.locator("#status").inner_text() == "Verification missing"
+    assert page.locator(".revision").last.locator("strong").inner_text() == "Hold"
+    page.locator("#check-Data").check()
+    page.locator("#note").fill("Retain this note")
+    for mode, expected in [("failure", "Hold"), ("outage", "Evidence incomplete"),
+                           ("success", "Review")]:
+        page.locator("#refresh").press("Enter")
+        page.locator("#refresh:enabled").wait_for()
+        assert page.locator("#status").inner_text() == expected, (mode, page.locator("#report").inner_text()[:900])
+        assert page.locator("#note").input_value() == "Retain this note"
+        assert page.locator("#check-Data").is_checked()
+    page.locator("#check-tests").check()
+    assert page.locator("#status").inner_text() == "Visible checks passed"
+    page.locator("#evidence summary").first.press("Enter")
+    assert "<b>example</b>" in page.locator("#evidence").inner_text()
+    assert page.locator("body").evaluate("e => e.scrollWidth <= innerWidth")
+    page.locator("#preview").click()
+    output = page.locator("#text").inner_text()
+    assert "Source assessment: Review" in output and "What-if only: Visible checks passed" in output
+    assert "Checks for " + merge in output and "Earlier PR revision · context only" in output
+    assert "Checks for " + head in output and "Retain this note" in output
+    page.keyboard.press("Escape")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#sample").click()
+    page.unroute("https://api.github.com/**")
+    page.locator("#repo").fill("RafalW3bCraft/account-desk")
+    print("PASS PR head isolation, outage, pinned refresh, recovery and export")
     if os.getenv("LENS_LIVE"):
         page.set_viewport_size({"width": 1366, "height": 920})
         page.locator("#target").fill(os.getenv("LENS_TARGET", ""))
@@ -67,6 +165,22 @@ with sync_playwright() as playwright:
         print(page.locator("#numbers").inner_text(), page.locator("#status").inner_text())
         page.locator("#preview").click()
         assert page.locator("#diff").get_attribute("href") in page.locator("#text").inner_text()
+        page.locator("#close").click()
         print("PASS live GitHub comparison and export")
+    if os.getenv("LENS_LIVE_PR"):
+        page.set_viewport_size({"width": 375, "height": 820})
+        page.locator("#tryPr").click()
+        page.locator("#run:enabled").wait_for(timeout=66000)
+        assert "032189da" in page.locator("#range").inner_text()
+        assert "fc914a25" in page.locator("#evidence").inner_text()
+        print("Live PR", page.locator("#evidence").inner_text())
+        page.locator("#evidence summary").first.click()
+        assert page.locator("body").evaluate("e => e.scrollWidth <= innerWidth")
+        page.locator("#preview").click()
+        with page.expect_download() as pending:
+            page.locator("#save").click()
+        output = Path(pending.value.path()).read_text()
+        assert "Checks for 032189da" in output and "Checks for fc914a25" in output
+        print("PASS live PR and downloaded evidence")
     assert not errors, errors
     browser.close()

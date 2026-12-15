@@ -1,3 +1,4 @@
+import { verifyCommit, ciLines } from "./ci.js";
 // Normalize public GitHub data before computing or rendering any decision.
 export function repository(value) {
   const repo = value
@@ -26,6 +27,7 @@ export function reference(value) {
 export async function github(path, signal) {
   const response = await fetch("https://api.github.com/repos/" + path, {
     credentials: "omit",
+    cache: "no-store",
     referrerPolicy: "no-referrer",
     signal,
     headers: { Accept: "application/vnd.github+json" },
@@ -53,11 +55,33 @@ export async function inspect(
   get = github,
   targetInput = "",
 ) {
-  const repo = repository(input);
+  const match = input
+    .trim()
+    .match(
+      /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?$/i,
+    );
+  const repo = repository(match ? match[1] : input);
   const read = (path) => get(repo + "/" + path, signal);
   let base = baseInput.trim() ? reference(baseInput) : "";
-  const target = targetInput.trim() ? reference(targetInput) : "HEAD";
-  const head = sha(await read("commits/" + encodeURIComponent(target)));
+  let target = targetInput.trim() ? reference(targetInput) : "HEAD";
+  let head, pull;
+  if (match) {
+    if (base || targetInput.trim())
+      throw Error("Clear both refs to use the pull request’s revisions.");
+    const pr = await read("pulls/" + match[2]);
+    if (pr?.number !== Number(match[2]) || typeof pr.merged !== "boolean")
+      throw Error("Incomplete pull request details.");
+    base = sha(pr.base);
+    const original = sha(pr.head);
+    head = pr.merged ? sha({ sha: pr.merge_commit_sha }) : original;
+    target = "PR #" + pr.number + (pr.merged ? " merge" : " head");
+    pull = {
+      number: pr.number,
+      original,
+      merged: pr.merged,
+      url: "https://github.com/" + repo + "/pull/" + pr.number,
+    };
+  } else head = sha(await read("commits/" + encodeURIComponent(target)));
   let fallback = false;
   if (!base) {
     try {
@@ -75,12 +99,16 @@ export async function inspect(
     ? base
     : sha(await read("commits/" + encodeURIComponent(base)));
   const range = baseSha + "..." + head;
-  const [diff, issueResult] = await Promise.all([
+  const [diff, issueResult, ci, prior] = await Promise.all([
     read("compare/" + range),
     read("issues?state=open&sort=updated&per_page=100").then(
       (rows) => ({ rows }),
       (error) => ({ error }),
     ),
+    verifyCommit(repo, head, read),
+    pull && pull.original !== head
+      ? verifyCommit(repo, pull.original, read)
+      : null,
   ]);
   if (signal?.aborted) throw signal.reason;
   if (
@@ -96,7 +124,7 @@ export async function inspect(
     );
   if (diff.behind_by > 0)
     warnings.push(
-      "Base is not an ancestor of HEAD. Files reflect the common ancestor.",
+      "Base is not an ancestor of the candidate. Files reflect the common ancestor.",
     );
   if (diff.files.length >= 300)
     warnings.push("GitHub may have capped the file list at 300.");
@@ -117,7 +145,14 @@ export async function inspect(
   return {
     repo,
     target,
-    base: fallback ? base.slice(0, 8) + " (history fallback)" : base,
+    pull,
+    ci,
+    prior,
+    base: fallback
+      ? base.slice(0, 8) + " (history fallback)"
+      : pull
+        ? base.slice(0, 8)
+        : base,
     baseSha,
     head,
     count: diff.ahead_by,
@@ -204,15 +239,23 @@ export function review(data) {
 export function decision(data, items, resolved) {
   const pending = items.filter((i) => !resolved.has(i.id));
   const count = pending.filter((i) => i.kind === "blocker").length;
-  const status = count
-    ? "Hold"
-    : data.warnings.length
-      ? "Incomplete"
-      : !data.count
-        ? "No new commits"
-        : pending.length
-          ? "Review"
-          : "Ready for sign-off";
+  const evidence = data.ci?.sha === data.head ? data.ci : null;
+  const status =
+    count || evidence?.state === "failed"
+      ? "Hold"
+      : data.warnings.length
+        ? "Incomplete"
+        : !data.count
+          ? "No new commits"
+          : !data.sample && !evidence
+            ? "Verification missing"
+            : evidence && evidence.state !== "passed"
+              ? evidence.label
+              : pending.length
+                ? "Review"
+                : data.sample
+                  ? "Ready for sign-off"
+                  : "Visible checks passed";
   return { status, pending, count };
 }
 export function comparison(data) {
@@ -250,9 +293,14 @@ export function brief(data, items, resolved, note) {
       data.issues.length +
       " open issues scanned",
     ...(data.sample ? [] : ["Fetched: " + data.time, comparison(data)]),
+    ...(data.pull ? [data.pull.url] : []),
+    ...(data.ci?.sha === data.head ? ["", ...ciLines(data.ci)] : []),
+    ...(data.prior
+      ? ["", "Earlier PR revision · context only", ...ciLines(data.prior)]
+      : []),
     ...data.warnings.map((w) => "Limitation: " + w),
     "",
-    "Release checks",
+    "Manual review",
     ...items.map((i) =>
       [
         (resolved.has(i.id) ? "[Assumed resolved] " : "[Open] ") +
@@ -263,12 +311,12 @@ export function brief(data, items, resolved, note) {
         ...(i.number && !data.sample ? [issueLink(data, i.number)] : []),
       ].join("\n"),
     ),
-    ...(items.length ? [] : ["No rules matched."]),
+    ...(items.length ? [] : ["No manual review items."]),
     "",
     "Maintainer notes",
     note.trim() || "None",
     "",
-    "Advisory only. Path and label rules do not verify CI, issue relevance or deployment safety.",
+    "Advisory only. Visible checks cannot establish required coverage or deployment safety.",
   ].join("\n");
 }
 

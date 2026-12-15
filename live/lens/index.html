@@ -26,20 +26,21 @@
         <div>
           <h1>Release review</h1>
           <p>
-            Compare a release with a candidate branch and see what needs review.
+            Paste a pull request or compare two revisions to see which checks
+            ran.
           </p>
         </div>
         <button id="sample">Load example</button>
       </div>
       <form id="search">
         <label
-          >Public GitHub repository<input
+          >Public repository or PR URL<input
             id="repo"
             spellcheck="false"
             required
             value="RafalW3bCraft/account-desk"
             maxlength="180"
-            placeholder="owner/repository"
+            placeholder="owner/repo or GitHub PR URL"
         /></label>
         <label
           >Base tag, branch or SHA<input
@@ -59,6 +60,10 @@
           Compare <span aria-hidden="true">→</span>
         </button>
       </form>
+      <div class="hint">
+        <button type="button" id="tryPr">Try DealPilotAI PR #17</button
+        ><span>Uses live public GitHub data</span>
+      </div>
       <p id="message" role="status"></p>
       <section id="report" aria-label="Release comparison">
         <div class="context">
@@ -69,6 +74,15 @@
         <div id="warnings" role="status"></div>
         <div class="columns">
           <div>
+            <section class="card" id="ci" hidden>
+              <div class="section-title">
+                <h2>Commit checks</h2>
+                <button id="refresh">Recheck</button>
+              </div>
+              <p id="scope"></p>
+              <div id="evidence"></div>
+              <p id="fresh" role="status"></p>
+            </section>
             <section class="card" id="impact">
               <div class="section-title">
                 <h2>Change map</h2>
@@ -78,12 +92,12 @@
               <div id="legend"></div>
               <details id="paths">
                 <summary>Explore files</summary>
-                <ul id="files"></ul>
+                <ul id="files" tabindex="0" aria-label="Changed files"></ul>
               </details>
             </section>
             <section class="card">
               <div class="section-title">
-                <h2>Release checks</h2>
+                <h2>Manual review</h2>
                 <span id="remaining"></span>
               </div>
               <p>
@@ -125,7 +139,9 @@
     <dialog id="help" aria-labelledby="helpTitle">
       <h2 id="helpTitle">How Release Lens works</h2>
       <p>
-        Compare two public GitHub refs. The candidate defaults to the
+        Paste a public GitHub pull request URL and leave both refs blank to
+        review the merge or, for an unmerged PR, its head. Alternatively,
+        compare two public GitHub refs. The candidate defaults to the
         repository’s default branch. Without a base, we use the latest published
         release, or up to ten commits of history if there is no release.
       </p>
@@ -138,12 +154,16 @@
       <p>
         Access, delivery and database changes prompt targeted checks. File names
         cannot establish test coverage. Missing or truncated evidence prevents
-        sign-off. No CI run or deployment is verified.
+        sign-off. The live report reads up to 100 Actions runs, latest checks
+        and commit statuses per source per revision. These views can overlap.
+        Passing results do not establish branch requirements or deployment
+        safety. Recheck refreshes the automated checks for the displayed commits
+        only. Compare again for new commits, files or issues.
       </p>
       <p>
-        Compare sends only the public repository name and refs to GitHub. The
-        example is fictional. Switching sources clears notes and simulated
-        changes after confirmation.
+        Public lookups send the repository name, PR number and revisions to
+        GitHub. The example is fictional. Switching sources clears notes and
+        simulated changes after confirmation.
       </p>
       <form method="dialog"><button class="primary">Got it</button></form>
     </dialog>

@@ -28,6 +28,19 @@ function fixture(overrides = {}) {
       { number: 3, title: "PR", labels: ["critical"], pull_request: {} },
       { number: 7, title: "Issue", labels: [{ name: "P0" }] },
     ],
+    ["actions/runs?head_sha=" + head + "&per_page=100"]: {
+      total_count: 0,
+      workflow_runs: [],
+    },
+    ["commits/" + head + "/check-runs?filter=latest&per_page=100"]: {
+      total_count: 0,
+      check_runs: [],
+    },
+    ["commits/" + head + "/status?per_page=100"]: {
+      sha: head,
+      total_count: 0,
+      statuses: [],
+    },
     ...overrides,
   };
   return {
@@ -175,4 +188,97 @@ test("missing file evidence on a nonempty range requires review", async () => {
     }),
   );
   assert.equal(decision(data, [], new Set()).status, "Incomplete");
+});
+
+test("no CI evidence cannot produce sign-off even after manual checks are cleared", async () => {
+  const data = await read(fixture());
+  const { items } = review(data);
+  const result = decision(data, items, new Set(items.map((i) => i.id)));
+  assert.equal(result.status, "Verification missing");
+});
+
+test("a historical PR failure cannot transfer to a merge without checks", async () => {
+  const original = "c".repeat(40);
+  const f = fixture({
+    "pulls/17": {
+      number: 17,
+      merged: true,
+      merge_commit_sha: head,
+      base: { sha: base },
+      head: { sha: original },
+    },
+    ["actions/runs?head_sha=" + original + "&per_page=100"]: {
+      total_count: 1,
+      workflow_runs: [
+        {
+          id: 701,
+          head_sha: original,
+          name: "CI",
+          status: "completed",
+          conclusion: "failure",
+        },
+      ],
+    },
+    ["commits/" + original + "/check-runs?filter=latest&per_page=100"]: {
+      total_count: 0,
+      check_runs: [],
+    },
+    ["commits/" + original + "/status?per_page=100"]: {
+      sha: original,
+      total_count: 0,
+      statuses: [],
+    },
+    "issues?state=open&sort=updated&per_page=100": [],
+  });
+  const data = await inspect(
+    "https://github.com/acme/tools/pull/17",
+    "",
+    undefined,
+    f.get,
+  );
+  assert.equal(data.prior.state, "failed");
+  assert.equal(data.ci.state, "missing");
+  assert.equal(data.head, head);
+  assert.equal(data.baseSha, base);
+  const { items } = review(data);
+  assert.equal(decision(data, items, new Set()).status, "Verification missing");
+  const output = brief(data, items, new Set(), "");
+  assert.match(output, /Earlier PR revision · context only/);
+  assert.ok(output.includes("Checks for " + original + " · Hold"));
+  assert.ok(output.includes("Checks for " + head + " · Verification missing"));
+  assert.ok(!f.paths.includes("acme/tools/commits/HEAD"));
+});
+test("unmerged PRs ignore a synthetic merge commit and use the head", async () => {
+  const f = fixture({
+    "pulls/1": {
+      number: 1,
+      merged: false,
+      merge_commit_sha: "c".repeat(40),
+      base: { sha: base },
+      head: { sha: head },
+    },
+  });
+  const data = await inspect(
+    "https://github.com/acme/tools/pull/1/",
+    "",
+    undefined,
+    f.get,
+  );
+  assert.equal(data.head, head);
+  assert.equal(data.prior, null);
+  assert.equal(data.target, "PR #1 head");
+});
+test("reject ambiguous or malformed PR inputs before making calls", async () => {
+  const f = fixture();
+  await assert.rejects(
+    inspect("https://github.com/acme/tools/pull/17", "v2", undefined, f.get),
+    /Clear both/,
+  );
+  for (const value of [
+    "https://github.com/acme/tools/pull/17?token=1",
+    "https://example.org/acme/tools/pull/17",
+    "https://github.com/acme/tools/pull/0",
+  ])
+    await assert.rejects(inspect(value, "", undefined, f.get));
+  assert.deepEqual(f.paths, []);
 });
