@@ -119,7 +119,7 @@ def main() -> None:
     server = Server(("0.0.0.0", port), Handler)
     server.service = ExposureService(store)
     server.dashboard = dashboard_page()
-    print(f"exposure stage 2 listening on {port}", flush=True)
+    print(f"exposure stage 3 listening on {port}", flush=True)
     server.serve_forever()
 
 

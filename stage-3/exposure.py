@@ -751,22 +751,51 @@ class ExposureService:
             return found
 
         def holds(dep: str, version, wanted: dict) -> bool:
-            return version is not None and versions.inside(dep.split("/")[0], version,
-                                                           [wanted])
+            if version is None:
+                return False
+            ecosystem = dep.split("/")[0]
+            at = versions.order(ecosystem, version)
+            low, high = wanted["introduced"], wanted["fixed"]
+            return (low is None or at >= versions.order(ecosystem, low)) \
+                and (high is None or at < versions.order(ecosystem, high))
 
-        def broken(applied: dict, moved: set):
-            for key, version in applied.items():
+        # What each deployment's requirements look like while it runs what it runs.
+        running_needs = {deployment_id: {key: needs(key, version)
+                                         for key, version in packages.items()}
+                         for deployment_id, packages in running.items()}
+        users: dict[str, dict[str, list]] = {}
+        for deployment_id, found in running_needs.items():
+            by_dep: dict[str, list] = {}
+            for package, wanted_list in found.items():
+                for dep, wanted in wanted_list:
+                    by_dep.setdefault(dep, []).append((package, wanted))
+            users[deployment_id] = by_dep
+        has_requirements = {deployment_id: any(found.values())
+                            for deployment_id, found in running_needs.items()}
+        at_orders = {deployment_id: {key: versions.order(key.split("/")[0], version)
+                                     for key, version in packages.items()}
+                     for deployment_id, packages in running.items()}
+
+        def broken_for(deployment_id: str, extra: dict, done: dict):
+            """The first requirement of or on a moved package that would not hold."""
+            applied = dict(running[deployment_id])
+            applied.update(done)
+            applied.update(extra)
+            moved = set(done) | set(extra)
+            for key in moved:
+                version = applied.get(key)
+                if version is None:
+                    continue
                 for dep, wanted in needs(key, version):
-                    if (key in moved or dep in moved) \
-                            and not holds(dep, applied.get(dep), wanted):
-                        return key, version, dep, wanted, applied.get(dep)
+                    if not holds(dep, applied.get(dep), wanted):
+                        return key, version, dep, wanted
+            for dep in moved:
+                for package, wanted in users[deployment_id].get(dep, ()):
+                    if package in moved:
+                        continue
+                    if not holds(dep, applied.get(dep), wanted):
+                        return package, applied.get(package), dep, wanted
             return None
-
-        def closing_targets(key: str, running_version: str, ranges: list[dict]):
-            at = versions.order(key.split("/")[0], running_version)
-            return [(vkey, text) for vkey, text, ordv in releases.get(key, ())
-                    if ordv > at and (key, vkey) not in yanked
-                    and not versions.inside(key.split("/")[0], text, ranges)]
 
         open_by_pair: dict[tuple[str, str], list[str]] = {}
         candidates = []
@@ -782,7 +811,10 @@ class ExposureService:
                 continue
             advisory = advisories[row["advisory_id"]]
             open_by_pair.setdefault((deployment_id, key), []).append(row["advisory_id"])
-            targets = closing_targets(key, current, advisory["ranges"])
+            at = at_orders[deployment_id][key]
+            targets = [(vkey, text) for vkey, text, ordv in releases.get(key, ())
+                       if ordv > at and (key, vkey) not in yanked
+                       and not versions.inside(key.split("/")[0], text, advisory["ranges"])]
             if not targets:
                 continue
             weight = weight_of(criticality[deployment_id], advisory["severity"],
@@ -792,66 +824,71 @@ class ExposureService:
 
         plan: dict[tuple[str, str], str] = {}          # (deployment, key) -> version
         per_deployment: dict[str, dict[str, str]] = {}
-        groups: set[tuple[str, str]] = set()            # (key, vkey) sharing a slot
+        groups: dict[str, dict[str, str]] = {}          # key -> vkey -> version in a slot
         used = 0
 
         def cost_of(key: str, version: str) -> int:
             if key.startswith("plain/"):
                 return 1
-            return 0 if (key, versions.key(key.split("/")[0], version)) in groups else 1
+            return 0 if versions.key(key.split("/")[0], version) in groups.get(key, {}) else 1
+
+        epochs: dict = {}
 
         def add(deployment_id: str, key: str, version: str) -> None:
             nonlocal used
             used += cost_of(key, version)
             plan[(deployment_id, key)] = version
             per_deployment.setdefault(deployment_id, {})[key] = version
+            epochs[deployment_id] = epochs.get(deployment_id, 0) + 1
             if not key.startswith("plain/"):
-                groups.add((key, versions.key(key.split("/")[0], version)))
+                groups.setdefault(key, {})[versions.key(key.split("/")[0], version)] = version
 
-        def closing_set(deployment_id: str, key: str, targets, done: dict):
+        def search_memo() -> dict:
+            return {}
+
+        def closing_set(deployment_id: str, key: str, targets, done: dict, memo: dict,
+                        epoch: int):
             """A set of one deployment's upgrades, allowed together, that closes `key`."""
-            current = running[deployment_id]
-            at = {package: versions.order(package.split("/")[0], version)
-                  for package, version in current.items()}
+            if not has_requirements[deployment_id]:
+                return {key: targets[0][1]}
 
             def newer(package: str):
-                if package not in current or package in done:
+                if package not in running[deployment_id] or package in done:
                     return []
+                at = at_orders[deployment_id][package]
                 return [(vkey, text) for vkey, text, ordv in releases.get(package, ())
-                        if ordv > at[package] and (package, vkey) not in yanked]
-
-            seen: set = set()
+                        if ordv > at and (package, vkey) not in yanked]
 
             def search(chosen: dict):
-                marker = frozenset(chosen.items())
-                if marker in seen:
-                    return None
-                seen.add(marker)
+                marker = (deployment_id, epoch, frozenset(chosen.items()))
+                if marker in memo:
+                    return memo[marker]
                 total, fresh = used, set()
                 for package, version in chosen.items():
                     if package.startswith("plain/"):
                         total += 1
                     else:
-                        group = (package, versions.key(package.split("/")[0], version))
-                        if group not in groups and group not in fresh:
-                            fresh.add(group)
+                        group = versions.key(package.split("/")[0], version)
+                        if group not in groups.get(package, {}) and (package, group) not in fresh:
+                            fresh.add((package, group))
                             total += 1
-                if total > slots:
-                    return None
-                applied = {**current, **done, **chosen}
-                problem = broken(applied, set(done) | set(chosen))
-                if problem is None:
-                    return dict(chosen)
-                holder, _, dep, wanted, _ = problem
-                options = [(dep, vkey, text) for vkey, text in newer(dep)
-                           if dep not in chosen and holds(dep, text, wanted)]
-                options += [(holder, vkey, text) for vkey, text in newer(holder)
-                            if holder not in chosen]
-                for package, _, text in options:
-                    found = search({**chosen, package: text})
-                    if found:
-                        return found
-                return None
+                result = None
+                if total <= slots:
+                    problem = broken_for(deployment_id, chosen, done)
+                    if problem is None:
+                        result = dict(chosen)
+                    else:
+                        holder, _, dep, wanted = problem
+                        options = [(dep, text) for _, text in newer(dep)
+                                   if dep not in chosen and holds(dep, text, wanted)]
+                        options += [(holder, text) for _, text in newer(holder)
+                                    if holder not in chosen]
+                        for package, text in options:
+                            result = search({**chosen, package: text})
+                            if result:
+                                break
+                memo[marker] = result
+                return result
 
             for _, version in targets:
                 found = search({key: version})
@@ -859,6 +896,8 @@ class ExposureService:
                     return found
             return None
 
+        memo: dict = {}
+        valid: dict = {}
         changed = True
         while changed:
             changed = False
@@ -866,22 +905,33 @@ class ExposureService:
                 if (deployment_id, key) in plan:
                     continue
                 done = per_deployment.get(deployment_id, {})
-                for _, version in targets:
-                    if used + cost_of(key, version) > slots:
+                fast = not has_requirements[deployment_id] and not done
+                epoch = epochs.get(deployment_id, 0)
+                room = slots - used
+                in_group = groups.get(key, {})
+                for vkey, version in targets:
+                    if room <= 0 and (key.startswith("plain/") or vkey not in in_group):
                         continue
-                    applied = {**running[deployment_id], **done, key: version}
-                    if broken(applied, set(done) | {key}) is not None:
-                        continue
+                    if not fast:
+                        marker = (deployment_id, epoch, key, vkey)
+                        allowed = valid.get(marker)
+                        if allowed is None:
+                            allowed = broken_for(deployment_id, {key: version},
+                                                 done) is None
+                            valid[marker] = allowed
+                        if not allowed:
+                            continue
                     add(deployment_id, key, version)
                     changed = True
                     break
-            if changed:
+            if changed or used >= slots:
                 continue
             for _, deployment_id, _, key, targets in candidates:
                 if (deployment_id, key) in plan:
                     continue
                 found = closing_set(deployment_id, key, targets,
-                                    per_deployment.get(deployment_id, {}))
+                                    per_deployment.get(deployment_id, {}), memo,
+                                    epochs.get(deployment_id, 0))
                 if found:
                     for package, version in found.items():
                         add(deployment_id, package, version)

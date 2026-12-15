@@ -60,6 +60,13 @@ def inside(ecosystem: str, version: str, ranges: list[dict]) -> bool:
 
 def key(ecosystem: str, text: str) -> str:
     """A stable identity for a version: equal keys mean the same version."""
+    if not isinstance(ecosystem, str) or not isinstance(text, str):
+        raise ValueError(f"not a version: {ecosystem!r} {text!r}")
+    return _key(ecosystem, text)
+
+
+@functools.lru_cache(maxsize=None)
+def _key(ecosystem: str, text: str) -> str:
     return json.dumps(order(ecosystem, text), separators=(",", ":"))
 
 
