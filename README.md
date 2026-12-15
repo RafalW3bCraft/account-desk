@@ -1,3 +1,41 @@
+# Release Lens for Account Desk
+
+**Can this release ship?** Compare two refs of a public GitHub repository, see which changes need a human check and export a decision brief with a permanent comparison link. Release Lens is for small teams where the person approving a deploy did not write every change.
+
+### Run in under a minute
+
+Use Node.js 22.13 or newer. No dependencies, login or API key are required for the app.
+
+```sh
+git clone --single-branch --branch buildathon/fireworks-release-lens https://github.com/RafalW3bCraft/account-desk.git
+cd account-desk
+npm start
+```
+
+Open [Release Lens](http://127.0.0.1:5173/lens/) or select **Open Release Lens** in Account Desk. Keep this private workspace on loopback.
+
+1. Try the fictional checkout example. Resolve the duplicate-receipt issue in the simulation. Observe the shift from **Hold** to **Review**.
+2. Select **Reset scenario**, then **Compare** to read Account Desk’s real public GitHub data. Try base `d5ac9ee728bf833b0a3fcd98ab781ed1db00374e` and candidate `5b3545d88c1a125c6d3bfdf240fa57debbda6b0c` for a repeatable file comparison. Issue data is live and may change.
+3. Inspect matching files and GitHub sources, simulate what would change if checks passed, add the next owner and export the brief. The original assessment is retained. Nothing is posted.
+
+### What the assessment means
+
+The browser reads public GitHub REST data directly. It resolves refs to immutable SHAs before comparing. With no base, it tries the latest published release and falls back to a range of up to ten prior commits. With no candidate, it uses the default branch. The report is a point-in-time snapshot. It does not poll or send notes.
+
+A critical label on an open issue triggers a possible hold even if the issue is unrelated. Confirm relevance. Changes to data, access or delivery paths and the absence of changed tests prompt review. The tool cannot verify coverage, CI or deployment safety. Only the first 100 recently updated open issue/PR records and up to 300 changed files are available. Capped data, unavailable issues, missing file evidence or divergent history prevent a clean assessment. Public GitHub rate limits apply.
+
+### Verification
+
+Run `npm test` followed by `npm run build`. For optional browser regression tests, install Python Playwright and its Chromium browser, start the workspace and run `python scripts/lens_browser.py`. Set `LENS_LIVE=1` to also compare real GitHub data. The browser tests cover four widths, keyboard navigation, the scenario reset, unsaved notes, exports, invalid input and simulated outages.
+
+### Buildathon scope and credits
+
+Release Lens started during the December 2026 buildathon in `live/lens/`. The comparison engine, change map, what-if checks, export and associated tests are new. Account Desk at [5b3545d](https://github.com/RafalW3bCraft/account-desk/commit/5b3545d88c1a125c6d3bfdf240fa57debbda6b0c) supplied the existing workspace, build system, local server and a separate recent-activity handoff. The older integrations described below are outside the scope of this entry.
+
+Initial implementation and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
+
+---
+
 # Account Desk
 
 Prepare a handoff from recent GitHub changes, review the evidence, then follow through on email and calendar commitments. The operator chooses what leaves each account.
