@@ -371,7 +371,7 @@ class ExposureService:
             self.store.run("INSERT INTO advisory_revisions (advisory_id, day, seq, ranges, "
                            "severity) VALUES (?, ?, ?, ?, ?)",
                            (advisory_id, day, seq, json.dumps(ranges), severity))
-            self._moment_scan_on_publish(ecosystem, package, day, seq)
+            self._moment_scan_on_publish(advisory_id, ecosystem, package, day, seq)
             self._accept_day(day, seq)
             return 201, {"advisory": self._advisory_row(advisory_id)}
 
@@ -833,78 +833,84 @@ class ExposureService:
         if cached is not None:
             return cached
         scans: dict[str, list] = {}
-        for row in self.store.all(
+        for row in self.store.read(
                 "SELECT deployment_id, day, seq, packages FROM scans WHERE seq<? "
                 "ORDER BY day, seq", (cut,)):
             scans.setdefault(row["deployment_id"], []).append(
                 (row["day"], row["seq"],
                  {f"{entry['ecosystem']}/{entry['package']}": entry["version"]
                   for entry in json.loads(row["packages"])}))
-        advisories = {}
-        for row in self.store.all(
-                "SELECT advisory_id, ecosystem, package, published_day, withdrawn_day, "
-                "withdrawn_seq FROM advisories WHERE seq<?", (cut,)):
-            advisories[row["advisory_id"]] = row
-        revisions: dict[str, list] = {}
-        for row in self.store.all(
-                "SELECT advisory_id, day, seq, ranges, severity FROM advisory_revisions "
-                "WHERE seq<? ORDER BY day, seq", (cut,)):
-            revisions.setdefault(row["advisory_id"], []).append(
-                (row["day"], row["seq"], json.loads(row["ranges"]), row["severity"]))
+        advisories, by_pair = self._advisory_index(cut)
         episodes: list[dict] = []
         for deployment_id, found in scans.items():
-            episodes.extend(self._derive_one(deployment_id, found, advisories, revisions))
+            episodes.extend(self._episodes_one(deployment_id, found, advisories, by_pair))
         self._derived[cut] = episodes
         return episodes
 
-    @staticmethod
-    def _derive_one(deployment_id, scans, advisories, revisions) -> list[dict]:
-        """One deployment's episodes, moment by moment, from its scans and revisions."""
-        seen = {key for _, _, packages in scans for key in packages}
-        moments = [(day, seq, packages, None) for day, seq, packages in scans]
+    def _advisory_index(self, cut):
+        """Every advisory with its revisions, and the advisories on each package."""
+        advisories: dict[str, dict] = {}
+        for row in self.store.read(
+                "SELECT advisory_id, ecosystem, package, withdrawn_day, withdrawn_seq "
+                "FROM advisories" + (" WHERE seq<?" if cut is not None else ""),
+                (cut,) if cut is not None else ()):
+            advisories[row["advisory_id"]] = {
+                "ecosystem": row["ecosystem"], "package": row["package"],
+                "key": f"{row['ecosystem']}/{row['package']}", "revisions": [],
+                "withdrawn": (row["withdrawn_day"], row["withdrawn_seq"])
+                if row["withdrawn_day"] is not None else None}
+        for row in self.store.read(
+                "SELECT advisory_id, day, seq, ranges, severity FROM advisory_revisions"
+                + (" WHERE seq<?" if cut is not None else "") + " ORDER BY day, seq",
+                (cut,) if cut is not None else ()):
+            advisory = advisories.get(row["advisory_id"])
+            if advisory is not None:
+                advisory["revisions"].append((row["day"], row["seq"],
+                                              json.loads(row["ranges"]), row["severity"]))
+        by_pair: dict[str, list] = {}
         for advisory_id, advisory in advisories.items():
-            key = f"{advisory['ecosystem']}/{advisory['package']}"
-            if key not in seen:
+            by_pair.setdefault(advisory["key"], []).append(advisory_id)
+        return advisories, by_pair
+
+    @staticmethod
+    def _episodes_one(deployment_id: str, scans: list, advisories: dict,
+                      by_pair: dict) -> list[dict]:
+        """One deployment's episodes, moment by moment, with each advisory's state
+        carried forward in order rather than looked up at every moment."""
+        seen = {key for _, _, packages in scans for key in packages}
+        moments: list[tuple] = [(day, seq, 0, packages, None, None)
+                                for day, seq, packages in scans]
+        for advisory_id, advisory in advisories.items():
+            if advisory["key"] not in seen:
                 continue
-            for day, seq, ranges, severity in revisions.get(advisory_id, ()):
-                moments.append((day, seq, None, advisory_id))
-            if advisory["withdrawn_day"] is not None:
-                moments.append((advisory["withdrawn_day"], advisory["withdrawn_seq"],
-                                None, advisory_id))
-        moments.sort(key=lambda moment: moment[:2])
+            for day, seq, ranges, severity in advisory["revisions"]:
+                moments.append((day, seq, 1, None, advisory_id, (ranges, severity)))
+            if advisory["withdrawn"] is not None:
+                moments.append((*advisory["withdrawn"], 2, None, advisory_id, None))
+        moments.sort(key=lambda moment: (moment[0], moment[1]))
         running: dict = {}
+        state: dict = {advisory_id: None for advisory_id in advisories}
         held: dict[str, dict] = {}
         made: list[dict] = []
         started = False
-
-        def covering(advisory_id, at):
-            advisory = advisories[advisory_id]
-            if advisory["withdrawn_day"] is not None and                     (advisory["withdrawn_day"], advisory["withdrawn_seq"]) <= at:
-                return None
-            found = [rev for rev in revisions.get(advisory_id, ()) if rev[:2] <= at]
-            return found[-1] if found else None
-
-        for day, seq, packages, advisory_id in moments:
-            if packages is not None:
-                running = packages
-                started = True
-                check = {advisory for key in running for advisory in
-                         [a for a, row in advisories.items()
-                          if f"{row['ecosystem']}/{row['package']}" == key]}
-                check |= set(held)
+        for day, seq, kind, packages, advisory_id, value in moments:
+            if kind == 0:
+                running, started = packages, True
+                check = set(held)
+                for pair in running:
+                    check.update(by_pair.get(pair, ()))
             else:
+                state[advisory_id] = value
                 if not started:
                     continue
                 check = {advisory_id}
             for changed in sorted(check):
-                advisory = advisories.get(changed)
-                if advisory is None:
-                    continue
-                key = f"{advisory['ecosystem']}/{advisory['package']}"
-                version, rev = running.get(key), covering(changed, (day, seq))
+                advisory = advisories[changed]
                 record = held.get(changed)
-                if version is None or rev is None or not versions.inside(
-                        advisory["ecosystem"], version, rev[2]):
+                version = running.get(advisory["key"])
+                covering = state[changed]
+                if version is None or covering is None \
+                        or not versions.inside(advisory["ecosystem"], version, covering[0]):
                     if record is not None:
                         record["closed_day"] = day
                         del held[changed]
@@ -998,50 +1004,34 @@ class ExposureService:
                 self._moment(row["deployment_id"], day, seq, packages,
                              advisory_id=advisory["advisory_id"])
 
-    def _moment_scan_on_publish(self, ecosystem: str, package: str, day: int,
-                                seq: int) -> None:
+    def _moment_scan_on_publish(self, advisory_id: str, ecosystem: str, package: str,
+                                day: int, seq: int) -> None:
         """A publication opens exposures on every deployment already running the package."""
         key = f"{ecosystem}/{package}"
         for row in self.store.all("SELECT deployment_id, packages FROM deployments"):
             packages = json.loads(row["packages"])
             if key in packages:
-                self._moment(row["deployment_id"], day, seq, packages)
+                self._moment(row["deployment_id"], day, seq, packages,
+                             advisory_id=advisory_id)
 
     def _rebuild(self, deployment_id: str) -> None:
         """A late scan: work the deployment's exposures out again from its first scan."""
-        self.store.run("DELETE FROM exposures WHERE deployment_id=?", (deployment_id,))
         scans = [(row["day"], row["seq"], {f"{entry['ecosystem']}/{entry['package']}":
                                            entry["version"]
                                            for entry in json.loads(row["packages"])})
                  for row in self.store.all(
                      "SELECT day, seq, packages FROM scans WHERE deployment_id=? "
                      "ORDER BY day, seq", (deployment_id,))]
-        seen = {row["key"] for row in self.store.all(
-            "SELECT key FROM deployment_packages_seen WHERE deployment_id=?",
-            (deployment_id,))}
-        advisories = {row["advisory_id"]: row for row in self.store.all(
-            "SELECT advisory_id, ecosystem, package, withdrawn_day, withdrawn_seq "
-            "FROM advisories")}
-        moments = [(day, seq, packages, None) for day, seq, packages in scans]
-        for advisory_id, advisory in advisories.items():
-            key = f"{advisory['ecosystem']}/{advisory['package']}"
-            if key not in seen:
-                continue
-            for row in self.store.all(
-                    "SELECT day, seq FROM advisory_revisions WHERE advisory_id=?",
-                    (advisory_id,)):
-                moments.append((row["day"], row["seq"], None, advisory_id))
-            if advisory["withdrawn_day"] is not None:
-                moments.append((advisory["withdrawn_day"], advisory["withdrawn_seq"],
-                                None, advisory_id))
-        moments.sort(key=lambda moment: moment[:2])
-        running, started = {}, False
-        for day, seq, packages, advisory_id in moments:
-            if packages is not None:
-                running, started = packages, True
-            elif not started:
-                continue
-            self._moment(deployment_id, day, seq, running, advisory_id)
+        advisories, by_pair = self._advisory_index(None)
+        episodes = self._episodes_one(deployment_id, scans, advisories, by_pair)
+        self.store.run("DELETE FROM exposures WHERE deployment_id=?", (deployment_id,))
+        for episode in episodes:
+            self.store.run(
+                "INSERT INTO exposures (deployment_id, advisory_id, ecosystem, package, "
+                "opened_day, closed_day) VALUES (?, ?, ?, ?, ?, ?)",
+                (episode["deployment_id"], episode["advisory_id"],
+                 episode["ecosystem"], episode["package"], episode["opened_day"],
+                 episode["closed_day"]))
 
     # ---- requirements and top-level packages (stage 3) ----------------------------
 
