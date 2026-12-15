@@ -1,48 +1,70 @@
-# Account Desk · Dark Factory preparation
+# Exposure — a dark-factory submission
 
-**[Open the BAND setup and verification guide](FACTORY.md)** · [Planner](mandates/planner.md) · [Builder](mandates/builder.md) · [Checker](mandates/checker.md)
+**Team:** void — three Band Desktop seats: Planner, Builder, Checker.
+**Track:** exposure.
+**Factory:** see `FACTORY.md`; seat mandates in `mandates/`; the room log in `room.json`.
 
-**Team void · Exposure track.** This is the factory preparation branch. Follow the guide above to prepare the actual seat files. The judged run must start with an empty result repository. The application documented below predates the event and is excluded from the judged work.
+## What is here
 
----
+| Path | What it is |
+|---|---|
+| `stage-1/` … `stage-4/` | One complete, buildable service per stage. Each holds that stage's solution only. |
+| `mandates/` | One mandate per seat, naming the harness and model it runs. |
+| `room.json` | The full Band session for the run that built these folders (unchanged export). |
+| `usage.json` | Token use per model, read from the seats' session logs. |
+| `FACTORY.md` | How the factory works, what it cost, and how it catches bad work. |
 
-# Account Desk
+## Reading the stages
 
-Prepare a handoff from recent GitHub changes, review the evidence, then follow through on email and calendar commitments. The operator chooses what leaves each account.
+Each `stage-N/` is the previous folder carried forward and widened to that stage's spec. Start
+at `stage-1/` and read `RUN.md` in each folder to build and start it. The service is plain
+Python over HTTP and needs no service outside its own image.
 
-[Open the public project handoff](https://rafalw3bcraft.github.io/account-desk/) · [Private setup](ASSISTANT.md) · [Release gates](ROADMAP.md)
+## Requirements
 
-## Public handoff
+- Docker Engine with a reachable daemon (`docker info` succeeds)
+- Nothing else to build or run a stage: each image installs its own dependencies at build
+  time and needs no outbound network at run time
+- Python 3.12+ only if you also want to run the organizer harness below
 
-Enter a public GitHub repository. The page requests the last five commits and up to twenty recent open issues or pull requests, excludes pull requests from the issue list, and shows up to five issues. Each entry links to its source. A rule ranks priority labels first, then bugs, unassigned issues and other issues. If there are no issues in the returned items, the handoff suggests confirming release scope for the latest commit. With a missing source it recommends recovering that information. Accepting a recommendation adds it to the note. Changing repositories blocks export until the source matches again. Edit the note and copy or download it. No keys, private data or server-side account are needed. Empty, partial and unavailable results have separate messages. GitHub rate limits apply.
-
-## Use it with an agent
-
-Account Desk can serve public project activity directly over MCP. Run `node live/stdio.mjs` from an MCP client, or use the owner’s private ChatGPT app on Sites. Both tools accept a public repository as `owner/name`. Use `project_handoff` for recent commits, ranked issues and a source-linked next step. Use `open_issues` to prioritize issues alone. Neither tool receives any workspace credentials. See the [connection guide](ASSISTANT.md) for permissions and the optional Wellknown directory.
-
-## Private workspace
-
-Use Node.js 22.13 or later on a personal computer. There are no npm packages to install.
+## Running a stage
 
 ```sh
-git clone https://github.com/RafalW3bCraft/account-desk.git
-cd account-desk
-npm start
+cd stage-1
+docker build -t exposure-stage1 .
+docker run --rm -e PORT=8080 -p 8080:8080 exposure-stage1
+curl -s localhost:8080/health
 ```
 
-Open http://127.0.0.1:5173/ or enable automatic browser launch with `DESK_OPEN=1`. The local process binds to IPv4 loopback and uses SQLite. Never publish the local port or use it on a shared host. A hosted deployment needs a trusted identity gateway, D1 and the declared visitor connections.
+`RUN.md` in each folder repeats this with the folder's own details. Each stage serves
+`GET /health` on `PORT` (default `8080`) and keeps its state in SQLite inside the container's
+`/data` directory, so a restart of the container preserves every answer already given.
 
-Open **Connections** to set up provider access. The **Browser** panel opens trusted provider pages for user-controlled sign-in and registration. Use **GitHub** to read activity, then **Prepare a briefing** to place the result in an editable prompt. The assistant previews its Nemotron 3.5 recommendation for each task. You can override the model, reuse a prompt or prepare a follow-up from the last 15 replies in this tab. Only **Ask NVIDIA** sends that prompt to NVIDIA. A model can suggest a next screen and text. It has no execution authority. You supply the recipient and approve the actual content. You can also use each connected tool without a model.
+## Reproducing the judged result
 
-Gmail supports search, draft creation and sending to one address. Calendar checks your primary calendar, proposes open times and creates a private 30-minute event without invitations. Team actions use a configured Slack channel or Notion page. The media panel supports ElevenLabs speech and Runway video jobs. Configured MCP tools require explicit review. Registration and sign-in links open the real provider in another tab. The operator controls authentication and any consent.
+The organizer harness is the only external tool needed; it is not part of this repository.
 
-## Architecture
+```sh
+# from a checkout of this repository at the judged commit
+git clone --single-branch --branch hackathon/dark-factory-2026 \
+  https://github.com/RafalW3bCraft/account-desk.git account-desk
+git -C account-desk rev-parse HEAD        # compare with the recorded judged commit
 
-- `live/app.js`, `live/index.html` and `live/styles.css` implement the workspace. Provider keys stay in tab memory until cleared, expired or navigated away. The server processes them transiently on relevant requests.
-- `live/worker.js` validates the origin, identity, action, destination and receipt before returning an outcome. It limits requests per visitor and binds approval to the payload, a single-use nonce and a five-minute review period. A pending or uncertain write blocks replay. User confirmation of completion is distinguished from provider confirmation.
-- `live/mcp.js` handles discovery, tool listing and read-only public activity for the web app, private plugin and stdio entry point.
-- `live/providers.js` supplies bounded HTTP response handling and a Streamable HTTP MCP client. `live/start.mjs` supplies the single-user Node server and direct provider adapters.
-- `npm run build` creates the Worker in `dist/server/index.js` with the hosting manifest and ordered SQL migrations. Only the live interface ships in that build. The earlier prototype and historical checks are outside the live entry points.
-- `docs/` is the public GitHub Pages project handoff. It has no authority to call the private service.
+# offline layout/gate check
+python -m harness check account-desk --track exposure
 
-This is a release candidate. See the release gates for unresolved operating and provider requirements.
+# build and test every folder, exactly as judged (isolated network, no outbound)
+python -m harness run --track exposure --repo account-desk --all --mode isolated
+```
+
+`harness run --stage N` builds `stage-N/` and runs every earlier stage's suite against it, then
+the next stage's suite as an overshoot probe (which is expected to fail). The line that
+matters is `claimed stage: N`.
+
+## Evidence
+
+- `room.json` is the unchanged Band full-session download (`scope: full`) for the run that
+  produced these folders; it is the record that the code came out of the room.
+- `usage.json` was produced with `python -m harness usage <workspace>` and covers the three
+  seats only.
+- `FACTORY.md` records the measured cost, the defects the review caught, and what failed.

@@ -1,0 +1,24 @@
+{
+  "workspace": "/home/watcher/dark-factory-run",
+  "sessions": 3,
+  "models": {
+    "deepseek-v4p1-flash-1017-ultrafast": {
+      "input": 4326193,
+      "cache_write": 0,
+      "cache_read": 457056576,
+      "output": 812360,
+      "first": "2026-12-15T11:35:32.221Z",
+      "last": "2026-12-15T15:05:17.180Z",
+      "sessions": 3
+    },
+    "glm-5p3-flash": {
+      "input": 2070136,
+      "cache_write": 0,
+      "cache_read": 16197508,
+      "output": 49220,
+      "first": "2026-12-15T11:37:17.201Z",
+      "last": "2026-12-15T14:15:32.586Z",
+      "sessions": 3
+    }
+  }
+}

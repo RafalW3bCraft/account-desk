@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exposure — operations</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 2rem;
+         color: #16202a; background: #f7f8fa; }
+  h1 { font-size: 1.4rem; margin: 0 0 1rem; }
+  form { display: flex; gap: .6rem; align-items: end; flex-wrap: wrap; margin-bottom: 1rem; }
+  label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
+  input, select, button { font: inherit; padding: .45rem .6rem; border: 1px solid #b9c2cc;
+                          border-radius: .4rem; background: #fff; }
+  button { cursor: pointer; }
+  [data-testid="dashboard-error"] { color: #9b1c1c; background: #fdecec;
+                                    border: 1px solid #f3b7b7; border-radius: .4rem;
+                                    padding: .6rem .8rem; max-width: 40rem; }
+  main { display: grid; gap: 1.2rem; }
+  .summary { display: flex; gap: 1.5rem; flex-wrap: wrap; background: #fff;
+             border: 1px solid #dde3ea; border-radius: .5rem; padding: .8rem 1rem; }
+  .summary div { font-size: .9rem; color: #4a5560; }
+  .summary span { display: block; font-size: 1.35rem; color: #16202a; font-variant-numeric: tabular-nums; }
+  .rows { display: grid; gap: .35rem; }
+  .row { display: grid; grid-template-columns: 12rem 10rem 9rem 6rem 7rem; gap: .8rem;
+         background: #fff; border: 1px solid #e4e9ef; border-radius: .45rem;
+         padding: .5rem .8rem; font-size: .9rem; align-items: center; }
+  .row .state { font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Exposure — operations</h1>
+<form id="open-form">
+  <label>Ops token
+    <input data-testid="dashboard-token" type="text" autocomplete="off" spellcheck="false">
+  </label>
+  <button data-testid="dashboard-open" type="submit">Open</button>
+  <button data-testid="dashboard-refresh" type="button">Refresh</button>
+  <label>Ecosystem
+    <select data-testid="exposures-ecosystem">
+      <option value="">every ecosystem</option>
+      <option value="plain">plain</option>
+      <option value="wren">wren</option>
+      <option value="heron">heron</option>
+      <option value="crane">crane</option>
+    </select>
+  </label>
+</form>
+<p data-testid="dashboard-error" role="alert" hidden></p>
+<main id="fleet" hidden>
+  <section class="summary">
+    <div>Day <span data-testid="summary-day"></span></div>
+    <div>Open exposures <span data-testid="summary-open-exposures"></span></div>
+    <div>Overdue <span data-testid="summary-overdue"></span></div>
+    <div>Exploited open <span data-testid="summary-exploited-open"></span></div>
+    <div>Risk <span data-testid="summary-risk"></span></div>
+  </section>
+  <div class="rows" data-testid="exposures" id="exposures"></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  const byTestId = (id) => document.querySelector('[data-testid="' + id + '"]');
+  const tokenInput = byTestId("dashboard-token");
+  const errorBox = byTestId("dashboard-error");
+  const fleet = document.getElementById("fleet");
+  const rows = document.getElementById("exposures");
+  const select = byTestId("exposures-ecosystem");
+  const summary = {
+    day: byTestId("summary-day"),
+    "open-exposures": byTestId("summary-open-exposures"),
+    overdue: byTestId("summary-overdue"),
+    "exploited-open": byTestId("summary-exploited-open"),
+    risk: byTestId("summary-risk"),
+  };
+  let token = "";
+
+  async function read(path) {
+    const response = await fetch(path, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return response.json();
+  }
+
+  function hideFleet(message) {
+    fleet.hidden = true;
+    rows.replaceChildren();
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
+
+  function cell(testid, text, className) {
+    const span = document.createElement("span");
+    span.dataset.testid = testid;
+    if (className) span.className = className;
+    span.textContent = text;
+    return span;
+  }
+
+  function show(body, exposures) {
+    errorBox.hidden = true;
+    summary.day.textContent = String(body.day);
+    summary["open-exposures"].textContent = String(body.open_exposures);
+    summary.overdue.textContent = String(body.overdue);
+    summary["exploited-open"].textContent = String(body.exploited_open);
+    summary.risk.textContent = String(body.risk);
+    rows.replaceChildren();
+    for (const exposure of exposures) {
+      const id = "exposure-" + exposure.deployment_id + "/" + exposure.advisory_id;
+      const row = document.createElement("div");
+      row.className = "row";
+      row.dataset.testid = id;
+      row.append(cell(id + "-package", exposure.ecosystem + " " + exposure.package));
+      row.append(cell(id + "-version", exposure.version));
+      row.append(cell(id + "-due", String(exposure.fix_by)));
+      row.append(cell(id + "-state",
+                      exposure.exploited ? "exploited"
+                        : exposure.overdue ? "overdue" : "open", "state"));
+      row.append(cell(id + "-opened", String(exposure.opened_day)));
+      rows.append(row);
+    }
+    fleet.hidden = false;
+  }
+
+  async function load() {
+    const candidate = tokenInput.value.trim() || token;
+    if (!candidate) {
+      hideFleet("Enter the ops token to read the fleet.");
+      return;
+    }
+    token = candidate;
+    try {
+      const body = await read("/summary");
+      const query = "?limit=50" + (select.value
+        ? "&ecosystem=" + encodeURIComponent(select.value) : "");
+      const page = await read("/exposures" + query);
+      show(body, page.exposures);
+    } catch (problem) {
+      hideFleet("That token cannot read the fleet.");
+    }
+  }
+
+  document.getElementById("open-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    load();
+  });
+  byTestId("dashboard-refresh").addEventListener("click", load);
+  select.addEventListener("change", () => { if (!fleet.hidden) load(); });
+})();
+</script>
+</body>
+</html>
