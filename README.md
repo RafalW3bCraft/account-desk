@@ -46,8 +46,7 @@ The organizer harness is the only external tool needed; it is not part of this r
 
 ```sh
 # from a checkout of this repository at the judged commit
-git clone --single-branch --branch hackathon/dark-factory-2026 \
-  https://github.com/RafalW3bCraft/account-desk.git account-desk
+git clone https://github.com/RafalW3bCraft/account-desk.git account-desk
 git -C account-desk rev-parse HEAD        # compare with the recorded judged commit
 
 # offline layout/gate check
@@ -68,3 +67,9 @@ matters is `claimed stage: N`.
 - `usage.json` was produced with `python -m harness usage <workspace>` and covers the three
   seats only.
 - `FACTORY.md` records the measured cost, the defects the review caught, and what failed.
+- After the room closed, the operator made the dashboard's row layout responsive at phone
+  widths and added the repository's `LICENSE`; no service behaviour changed.
+
+## License
+
+[MIT](LICENSE).

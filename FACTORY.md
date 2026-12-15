@@ -131,6 +131,10 @@ the specification rather than to the probe.
 - **Ambiguous dashboard rows.** "First 50 exposures in the chosen ecosystem" was resolved by
   row equality against the unfiltered API prefix rather than by inspecting the page's request
   URL; recorded rather than assumed.
+- **Phone-width dashboard.** The post-run UX pass found that the dashboard's row grid kept a
+  minimum content width of roughly 824 px, so a 390 px viewport scrolled sideways. The
+  operator made the row layout two-column below 720 px after the run closed; no API, state or
+  behaviour changed.
 
 ## Operator assistance (disclosed)
 
@@ -146,7 +150,9 @@ owner's role was limited to the logistics the organizer guide assigns to the hum
 - Regenerated `usage.json` with `harness usage --exclude` so the operator's own session is not
   counted, and prepared this README/FACTORY revision from the room's recorded evidence.
 
-No service code was written, reviewed or patched by the human or by the operator.
+No service code was written or reviewed by the human or by the operator while the run was in
+progress. After the room closed, the operator made the dashboard's row layout responsive at
+phone widths and added the repository `LICENSE`; no service behaviour changed.
 
 ## Reusing this factory
 Point the Planner at a different problem: change the specification path and the result

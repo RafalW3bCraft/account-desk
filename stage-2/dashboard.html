@@ -27,6 +27,12 @@
          background: #fff; border: 1px solid #e4e9ef; border-radius: .45rem;
          padding: .5rem .8rem; font-size: .9rem; align-items: center; }
   .row .state { font-weight: 600; }
+  .row > span { min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 720px) {
+    body { margin: 1rem; }
+    .row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .35rem .8rem; }
+    .row > :first-child { grid-column: 1 / -1; }
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
