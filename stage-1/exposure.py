@@ -1,0 +1,861 @@
+"""The Exposure service: the rules of `challenges/exposure/spec/stage-1.md`.
+
+A request is handled in the order the spec's §4 gives: the token, what the caller may
+do, the ids in the path, the body, a repeated key, `stale_time`, then the state the
+request needs. Everything that changes state commits inside one transaction together
+with the idempotency record, so a retry after a restart replays the first answer.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from store import Store
+
+# ---- constants from the spec ------------------------------------------------------
+
+VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\Z")
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\Z")
+IDENT = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
+BANDS = ((90, 7), (70, 30), (40, 90), (0, 180))     # §9: severity floor, days to fix
+EXPLOITED_FACTOR = 10                              # §11
+OVERDUE_FACTOR = 5                                 # §11
+LIMIT_DEFAULT = 100
+LIMIT_MAX = 500
+KEY_MAX = 200
+
+ROUTES = (
+    ("POST", re.compile(r"/tokens\Z"), "tokens"),
+    ("POST", re.compile(r"/releases\Z"), "releases"),
+    ("POST", re.compile(r"/advisories\Z"), "advisories"),
+    ("POST", re.compile(r"/advisories/([^/]+)/exploited\Z"), "exploited"),
+    ("GET", re.compile(r"/advisories/([^/]+)\Z"), "advisory"),
+    ("POST", re.compile(r"/deployments/([^/]+)/scans\Z"), "scans"),
+    ("GET", re.compile(r"/deployments/([^/]+)\Z"), "deployment"),
+    ("POST", re.compile(r"/deployments/([^/]+)/changes\Z"), "changes"),
+    ("GET", re.compile(r"/exposures\Z"), "exposures"),
+    ("POST", re.compile(r"/plans\Z"), "plans"),
+    ("GET", re.compile(r"/summary\Z"), "summary"),
+)
+
+# §5: who may call each endpoint.
+ALLOWED = {
+    "tokens": ("ops",),
+    "releases": ("feed",),
+    "advisories": ("feed",),
+    "exploited": ("feed",),
+    "advisory": ("ops",),
+    "scans": ("scanner",),
+    "deployment": ("team", "ops"),
+    "changes": ("ops",),
+    "exposures": ("team", "ops"),
+    "plans": ("ops",),
+    "summary": ("ops",),
+}
+
+
+class ApiError(Exception):
+    """A refusal, carrying the status and code the spec names for it."""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+    @property
+    def payload(self) -> dict:
+        return {"error": {"code": self.code, "message": self.message}}
+
+
+@dataclass(frozen=True)
+class Caller:
+    """A caller: its role and, for a team, its id. Idempotency keys scope to this."""
+
+    kind: str
+    ref: str = ""
+
+
+# ---- validation helpers -----------------------------------------------------------
+
+def fail(message: str):
+    """Refuse the request as `422 validation_failed` (§4)."""
+    raise ApiError(422, "validation_failed", message)
+
+
+def version_of(value, what: str = "version") -> tuple[int, int, int]:
+    """A version as comparable numbers (§3), or a refusal."""
+    if not isinstance(value, str):
+        fail(f"{what} must be a version string")
+    found = VERSION.fullmatch(value)
+    if not found:
+        fail(f"{what} is not MAJOR.MINOR.PATCH")
+    return tuple(int(part) for part in found.groups())
+
+
+def inside(version: str, ranges: list[dict]) -> bool:
+    """Whether `version` lies inside any of `ranges` (§3)."""
+    at = version_of(version)
+    return any((r["introduced"] is None or at >= version_of(r["introduced"]))
+               and (r["fixed"] is None or at < version_of(r["fixed"])) for r in ranges)
+
+
+def fix_by_of(opened_day: int, severity: int) -> int:
+    """The fix-by day of an exposure opened on `opened_day` (§9)."""
+    return opened_day + next(days for floor, days in BANDS if severity >= floor)
+
+
+def weight_of(criticality: int, severity: int, exploited_day, day: int, due: int) -> int:
+    """An open exposure's weight on `day` (§11)."""
+    exploited = exploited_day is not None and exploited_day <= day
+    return (criticality * severity
+            * (EXPLOITED_FACTOR if exploited else 1)
+            * (OVERDUE_FACTOR if day > due else 1))
+
+
+def _is_int(value) -> bool:
+    return type(value) is int
+
+
+class ExposureService:
+    """Every endpoint, over one `Store`."""
+
+    def __init__(self, store: Store):
+        self.store = store
+        self._version = 0            # bumped on every state change, for the caches
+        self._summary_cache = None   # ((day, version), summary)
+        self._page_cache = {}        # (version, day, caller, filters) -> exposures page
+
+    # ---- entry point --------------------------------------------------------------
+
+    def handle(self, method: str, path: str, query: dict, headers, body: bytes):
+        """Answer one request: `(status, payload)`, or raise `ApiError`."""
+        if path == "/health":
+            if method != "GET":
+                raise ApiError(404, "not_found", "no such endpoint")
+            return 200, {"status": "ok"}
+        if path in ("/_test/reset", "/_test/import"):
+            if method != "POST":
+                raise ApiError(404, "not_found", "no such endpoint")
+            return self.reset(body) if path == "/_test/reset" else self.import_state(body)
+        if path == "/_test/export":
+            if method != "GET":
+                raise ApiError(404, "not_found", "no such endpoint")
+            return 200, self.store.export()
+        for verb, pattern, name in ROUTES:
+            if verb != method:
+                continue
+            found = pattern.fullmatch(path)
+            if found:
+                return self._routed(name, found.groups(), query, headers, body)
+        raise ApiError(404, "not_found", "no such endpoint")
+
+    def _routed(self, name: str, params: tuple, query: dict, headers, body: bytes):
+        caller = self._authenticate(headers)
+        if caller.kind not in ALLOWED[name]:
+            raise ApiError(403, "forbidden", f"a {caller.kind} caller may not do this")
+        return getattr(self, f"_{name}")(caller, params, query, headers, body)
+
+    # ---- callers (§5) -------------------------------------------------------------
+
+    def _authenticate(self, headers) -> Caller:
+        value = headers.get("Authorization") if headers is not None else None
+        if not isinstance(value, str):
+            raise ApiError(401, "unauthenticated", "no bearer token")
+        scheme, _, token = value.partition(" ")
+        token = token.strip()
+        if scheme.lower() != "bearer" or not token:
+            raise ApiError(401, "unauthenticated", "not a bearer token")
+        row = self.store.one("SELECT kind, ref FROM tokens WHERE token=?", (token,))
+        if row is None:
+            raise ApiError(401, "unauthenticated", "unknown token")
+        return Caller(row["kind"], row["ref"])
+
+    # ---- reset and state transfer (§4, §13) ---------------------------------------
+
+    def reset(self, body: bytes):
+        """Replace all state with the fixture in `body`."""
+        doc = self._object(body)
+        self._fields(doc, {"teams", "deployments", "feed_token", "scanner_token", "ops_token"},
+                     {"teams", "deployments", "feed_token", "scanner_token", "ops_token"})
+        teams = self._teams(doc["teams"])
+        deployments = self._deployments(doc["deployments"], {t["team_id"] for t in teams})
+        role_tokens = {}
+        for key in ("feed_token", "scanner_token", "ops_token"):
+            value = doc[key]
+            if not isinstance(value, str) or not value:
+                fail(f"{key} must be a non-empty string")
+            role_tokens[key] = value
+        tokens = [team["token"] for team in teams] + list(role_tokens.values())
+        if len(set(tokens)) != len(tokens):
+            fail("tokens must be unique")
+        with self.store.tx():
+            self.store.clear()
+            for team in teams:
+                self.store.run("INSERT INTO teams (team_id, token) VALUES (?, ?)",
+                               (team["team_id"], team["token"]))
+                self._hold_token(team["token"], "team", team["team_id"])
+            for key, value in role_tokens.items():
+                self._hold_token(value, key.split("_")[0], "")
+            for row in deployments:
+                self.store.run(
+                    "INSERT INTO deployments (deployment_id, team_id, criticality, windows, "
+                    "packages, last_scan_day) VALUES (?, ?, ?, ?, '{}', NULL)",
+                    (row["deployment_id"], row["team_id"], row["criticality"],
+                     json.dumps(row["windows"])))
+                self.store.run(
+                    "INSERT INTO settings (deployment_id, day, seq, criticality, windows) "
+                    "VALUES (?, 0, 0, ?, ?)",
+                    (row["deployment_id"], row["criticality"], json.dumps(row["windows"])))
+        self._version += 1
+        return 204, None
+
+    def _hold_token(self, token: str, kind: str, ref: str) -> None:
+        self.store.run("INSERT INTO tokens (token, kind, ref) VALUES (?, ?, ?)",
+                       (token, kind, ref))
+        self.store.run("INSERT INTO tokens_seen (token) VALUES (?)", (token,))
+
+    def _teams(self, raw) -> list[dict]:
+        if not isinstance(raw, list):
+            fail("teams must be a list")
+        seen_ids, seen_tokens, teams = set(), set(), []
+        for item in raw:
+            if not isinstance(item, dict):
+                fail("a team must be an object")
+            self._fields(item, {"team_id", "token"}, {"team_id", "token"})
+            team_id = self._ident(item["team_id"], "team_id")
+            token = item["token"]
+            if not isinstance(token, str) or not token:
+                fail("a token must be a non-empty string")
+            if team_id in seen_ids or token in seen_tokens:
+                fail("teams must be unique")
+            seen_ids.add(team_id)
+            seen_tokens.add(token)
+            teams.append({"team_id": team_id, "token": token})
+        return teams
+
+    def _deployments(self, raw, team_ids: set) -> list[dict]:
+        if not isinstance(raw, list):
+            fail("deployments must be a list")
+        seen, rows = set(), []
+        for item in raw:
+            if not isinstance(item, dict):
+                fail("a deployment must be an object")
+            self._fields(item, {"deployment_id", "team_id", "criticality", "windows"},
+                         {"deployment_id", "team_id", "criticality", "windows"})
+            deployment_id = self._ident(item["deployment_id"], "deployment_id")
+            team_id = self._ident(item["team_id"], "team_id")
+            if team_id not in team_ids:
+                fail("a deployment names a team that is not listed")
+            criticality = self._int_range(item["criticality"], 1, 5, "criticality")
+            windows = self._windows(item["windows"])
+            if deployment_id in seen:
+                fail("deployment ids must be unique")
+            seen.add(deployment_id)
+            rows.append({"deployment_id": deployment_id, "team_id": team_id,
+                         "criticality": criticality, "windows": windows})
+        return rows
+
+    def import_state(self, body: bytes):
+        """Restore a document this service exported (§13)."""
+        doc = self._object(body)
+        try:
+            self.store.import_document(doc)
+        except ValueError as exc:
+            raise ApiError(422, "validation_failed", str(exc)) from None
+        self._version += 1
+        return 204, None
+
+    # ---- tokens (§5) --------------------------------------------------------------
+
+    def _tokens(self, caller, params, query, headers, body):
+        doc = self._object(body)
+        self._fields(doc, {"token", "day", "role", "feed", "scanner", "ops", "team_id"},
+                     {"token", "day"})
+        token = doc["token"]
+        if not isinstance(token, str) or not token:
+            fail("token must be a non-empty string")
+        day = self._day(doc["day"])
+        targets = [key for key in ("team_id", "role", "feed", "scanner", "ops") if key in doc]
+        if len(targets) != 1:
+            fail("the body names exactly one caller")
+        target = targets[0]
+        if target == "team_id":
+            kind, ref = "team", self._ident(doc["team_id"], "team_id")
+        elif target == "role":
+            if doc["role"] not in ("feed", "scanner", "ops"):
+                fail("role is feed, scanner or ops")
+            kind, ref = doc["role"], ""
+        else:
+            kind, ref = target, ""
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            if kind == "team" and self.store.one(
+                    "SELECT 1 FROM teams WHERE team_id=?", (ref,)) is None:
+                raise ApiError(404, "not_found", f"no team {ref}")
+            if self.store.one("SELECT 1 FROM tokens_seen WHERE token=?", (token,)):
+                raise ApiError(409, "token_taken", "that token is or was held")
+            self.store.run("DELETE FROM tokens WHERE kind=? AND ref=?", (kind, ref))
+            self._hold_token(token, kind, ref)
+            if kind == "team":
+                self.store.run("UPDATE teams SET token=? WHERE team_id=?", (token, ref))
+            self._accept_day(day)
+            return 200, {"token": {"team_id": ref if kind == "team" else None, "day": day}}
+
+        return self._idempotent(caller, "/tokens", doc, key, apply)
+
+    # ---- releases (§6) ------------------------------------------------------------
+
+    def _releases(self, caller, params, query, headers, body):
+        doc = self._object(body)
+        self._fields(doc, {"package", "version", "day"}, {"package", "version", "day"})
+        package = self._package(doc["package"])
+        version = doc["version"]
+        version_of(version)
+        day = self._day(doc["day"])
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            if self.store.one("SELECT 1 FROM releases WHERE package=? AND version=?",
+                              (package, version)):
+                raise ApiError(409, "already_released", f"{package} {version} is released")
+            self.store.run("INSERT INTO releases (package, version, day, seq) "
+                           "VALUES (?, ?, ?, ?)",
+                           (package, version, day, self.store.next_seq()))
+            self._accept_day(day)
+            return 201, {"release": {"package": package, "version": version, "day": day}}
+
+        return self._idempotent(caller, "/releases", doc, key, apply)
+
+    # ---- advisories (§7) ----------------------------------------------------------
+
+    def _advisories(self, caller, params, query, headers, body):
+        doc = self._object(body)
+        self._fields(doc, {"advisory_id", "package", "ranges", "severity", "likelihood", "day"},
+                     {"advisory_id", "package", "ranges", "severity", "likelihood", "day"})
+        advisory_id = self._ident(doc["advisory_id"], "advisory_id")
+        package = self._package(doc["package"])
+        ranges = self._ranges(doc["ranges"])
+        severity = self._int_range(doc["severity"], 0, 100, "severity")
+        likelihood = self._int_range(doc["likelihood"], 0, 1000, "likelihood")
+        day = self._day(doc["day"])
+        key = self._key_header(headers)
+        advisory = {"advisory_id": advisory_id, "package": package, "ranges": ranges,
+                    "severity": severity, "likelihood": likelihood,
+                    "published_day": day, "exploited_day": None}
+
+        def apply():
+            self._stale(day)
+            if self.store.one("SELECT 1 FROM advisories WHERE advisory_id=?", (advisory_id,)):
+                raise ApiError(409, "already_exists", f"advisory {advisory_id} exists")
+            self.store.run(
+                "INSERT INTO advisories (advisory_id, package, ranges, severity, "
+                "likelihood, published_day, exploited_day, seq) "
+                "VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
+                (advisory_id, package, json.dumps(ranges), severity, likelihood, day,
+                 self.store.next_seq()))
+            self._open_on_publish(advisory)
+            self._accept_day(day)
+            return 201, {"advisory": advisory}
+
+        return self._idempotent(caller, "/advisories", doc, key, apply)
+
+    def _advisory(self, caller, params, query, headers, body):
+        advisory_id = params[0]
+        row = self.store.read_one(
+            "SELECT advisory_id, package, ranges, severity, likelihood, published_day, "
+            "exploited_day FROM advisories WHERE advisory_id=?", (advisory_id,))
+        if row is None:
+            raise ApiError(404, "not_found", f"no advisory {advisory_id}")
+        row["ranges"] = json.loads(row["ranges"])
+        return 200, {"advisory": row}
+
+    def _exploited(self, caller, params, query, headers, body):
+        advisory_id = params[0]
+        self._advisory_row(advisory_id)
+        doc = self._object(body)
+        self._fields(doc, {"day"}, {"day"})
+        day = self._day(doc["day"])
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            row = self._advisory_row(advisory_id)
+            if row["exploited_day"] is not None:
+                raise ApiError(409, "already_exploited", "the advisory is flagged")
+            self.store.run("UPDATE advisories SET exploited_day=? WHERE advisory_id=?",
+                           (day, advisory_id))
+            self._accept_day(day)
+            row["exploited_day"] = day
+            return 200, {"advisory": row}
+
+        return self._idempotent(caller, f"/advisories/{advisory_id}/exploited", doc, key, apply)
+
+    def _advisory_row(self, advisory_id: str) -> dict:
+        row = self.store.one(
+            "SELECT advisory_id, package, ranges, severity, likelihood, published_day, "
+            "exploited_day FROM advisories WHERE advisory_id=?", (advisory_id,))
+        if row is None:
+            raise ApiError(404, "not_found", f"no advisory {advisory_id}")
+        row["ranges"] = json.loads(row["ranges"])
+        return row
+
+    # ---- deployments and scans (§8) ----------------------------------------------
+
+    def _scans(self, caller, params, query, headers, body):
+        deployment_id = params[0]
+        self._deployment_row(deployment_id)
+        doc = self._object(body)
+        self._fields(doc, {"day", "packages"}, {"day", "packages"})
+        day = self._day(doc["day"])
+        running = self._packages(doc["packages"])
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            for package, version in running.items():
+                if self.store.one("SELECT 1 FROM releases WHERE package=? AND version=?",
+                                  (package, version)) is None:
+                    raise ApiError(409, "unknown_release", f"{package} {version} is not released")
+            self.store.run("UPDATE deployments SET packages=?, last_scan_day=? "
+                           "WHERE deployment_id=?",
+                           (json.dumps(running), day, deployment_id))
+            self.store.run("INSERT INTO scans (deployment_id, day, seq, packages) "
+                           "VALUES (?, ?, ?, ?)",
+                           (deployment_id, day, self.store.next_seq(),
+                            json.dumps(running)))
+            self._rescan(deployment_id, day, running)
+            self._accept_day(day)
+            return 200, {"deployment": self._record(deployment_id)}
+
+        return self._idempotent(caller, f"/deployments/{deployment_id}/scans", doc, key, apply)
+
+    def _deployment(self, caller, params, query, headers, body):
+        deployment_id = params[0]
+        row = self.store.read_one("SELECT team_id FROM deployments WHERE deployment_id=?",
+                                  (deployment_id,))
+        if row is None or (caller.kind == "team" and row["team_id"] != caller.ref):
+            raise ApiError(404, "not_found", f"no deployment {deployment_id}")
+        return 200, {"deployment": self._read_record(deployment_id)}
+
+    def _changes(self, caller, params, query, headers, body):
+        deployment_id = params[0]
+        self._deployment_row(deployment_id)
+        doc = self._object(body)
+        self._fields(doc, {"day", "criticality", "windows"}, {"day"})
+        day = self._day(doc["day"])
+        if "criticality" not in doc and "windows" not in doc:
+            fail("a change carries criticality, windows, or both")
+        criticality = (self._int_range(doc["criticality"], 1, 5, "criticality")
+                       if "criticality" in doc else None)
+        windows = self._windows(doc["windows"]) if "windows" in doc else None
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            row = self._deployment_row(deployment_id)
+            new_criticality = criticality if criticality is not None else row["criticality"]
+            new_windows = windows if windows is not None else json.loads(row["windows"])
+            self.store.run("UPDATE deployments SET criticality=?, windows=? "
+                           "WHERE deployment_id=?",
+                           (new_criticality, json.dumps(new_windows), deployment_id))
+            self.store.run(
+                "INSERT INTO settings (deployment_id, day, seq, criticality, windows) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (deployment_id, day, self.store.next_seq(), new_criticality,
+                 json.dumps(new_windows)))
+            self._accept_day(day)
+            return 200, {"deployment": self._record(deployment_id)}
+
+        return self._idempotent(caller, f"/deployments/{deployment_id}/changes", doc, key, apply)
+
+    def _deployment_row(self, deployment_id: str) -> dict:
+        row = self.store.one("SELECT * FROM deployments WHERE deployment_id=?",
+                             (deployment_id,))
+        if row is None:
+            raise ApiError(404, "not_found", f"no deployment {deployment_id}")
+        return row
+
+    def _record(self, deployment_id: str) -> dict:
+        return self._record_from(self._deployment_row(deployment_id))
+
+    def _read_record(self, deployment_id: str) -> dict:
+        row = self.store.read_one("SELECT * FROM deployments WHERE deployment_id=?",
+                                  (deployment_id,))
+        if row is None:
+            raise ApiError(404, "not_found", f"no deployment {deployment_id}")
+        return self._record_from(row)
+
+    @staticmethod
+    def _record_from(row: dict) -> dict:
+        packages = json.loads(row["packages"])
+        return {"deployment_id": row["deployment_id"], "team_id": row["team_id"],
+                "criticality": row["criticality"],
+                "windows": json.loads(row["windows"]),
+                "packages": [{"package": name, "version": packages[name]}
+                             for name in sorted(packages)],
+                "last_scan_day": row["last_scan_day"]}
+
+    # ---- exposures (§9) -----------------------------------------------------------
+
+    def _exposures(self, caller, params, query, headers, body):
+        limit = LIMIT_DEFAULT
+        if "limit" in query:
+            raw = query["limit"][0]
+            if not re.fullmatch(r"[0-9]+", raw or ""):
+                fail("limit must be an integer")
+            limit = int(raw)
+            if not 1 <= limit <= LIMIT_MAX:
+                fail(f"limit is 1 to {LIMIT_MAX}")
+        after = None
+        if "after" in query:
+            raw = query["after"][0]
+            parts = raw.split("/") if isinstance(raw, str) else []
+            if len(parts) != 2 or not all(IDENT.fullmatch(part or "") for part in parts):
+                fail("after is <deployment_id>/<advisory_id>")
+            after = (parts[0], parts[1])
+        deployment_id = None
+        if "deployment_id" in query:
+            deployment_id = query["deployment_id"][0]
+            row = self.store.read_one("SELECT team_id FROM deployments WHERE deployment_id=?",
+                                      (deployment_id,))
+            if row is None or (caller.kind == "team" and row["team_id"] != caller.ref):
+                raise ApiError(404, "not_found", f"no deployment {deployment_id}")
+
+        day = self._highest_read()
+        cache_key = (self._version, day, caller.kind, caller.ref, deployment_id,
+                     limit, after)
+        if cache_key in self._page_cache:
+            return 200, self._page_cache[cache_key]
+        where, args = [], []
+        if caller.kind == "team":
+            where.append("e.deployment_id IN "
+                         "(SELECT deployment_id FROM deployments WHERE team_id=?)")
+            args.append(caller.ref)
+        if deployment_id is not None:
+            where.append("e.deployment_id=?")
+            args.append(deployment_id)
+        if after is not None:
+            where.append("(e.deployment_id > ? OR (e.deployment_id = ? AND e.advisory_id > ?))")
+            args += [after[0], after[0], after[1]]
+        rows = self.store.read(
+            "SELECT e.deployment_id, e.advisory_id, e.package, e.version, e.opened_day, "
+            "e.fix_by, a.severity, a.exploited_day "
+            "FROM exposures e JOIN advisories a ON a.advisory_id = e.advisory_id "
+            + ("WHERE " + " AND ".join(where) if where else "")
+            + " ORDER BY e.deployment_id, e.advisory_id LIMIT ?",
+            (*args, limit + 1))
+        page, has_more = rows[:limit], len(rows) > limit
+        payload = {"exposures": [self._shown(row, day) for row in page],
+                   "has_more": has_more}
+        if len(self._page_cache) > 16:
+            self._page_cache.clear()
+        self._page_cache[cache_key] = payload
+        return 200, payload
+
+    def _shown(self, row: dict, day: int) -> dict:
+        return {"deployment_id": row["deployment_id"], "advisory_id": row["advisory_id"],
+                "package": row["package"], "version": row["version"],
+                "opened_day": row["opened_day"], "fix_by": row["fix_by"],
+                "exploited": row["exploited_day"] is not None,
+                "overdue": day > row["fix_by"]}
+
+    # ---- plans (§10) --------------------------------------------------------------
+
+    def _plans(self, caller, params, query, headers, body):
+        doc = self._object(body)
+        self._fields(doc, {"day", "slots"}, {"day", "slots"})
+        day = self._day(doc["day"])
+        slots = self._int_range(doc["slots"], 0, 1000, "slots")
+        key = self._key_header(headers)
+
+        def apply():
+            self._stale(day)
+            if self.store.one("SELECT 1 FROM plans WHERE day=?", (day,)):
+                raise ApiError(409, "already_planned", f"day {day} already has a plan")
+            upgrades = self._compute_plan(day, slots)
+            self.store.run("INSERT INTO plans (day, slots, upgrades, seq) "
+                           "VALUES (?, ?, ?, ?)",
+                           (day, slots, json.dumps(upgrades), self.store.next_seq()))
+            self._accept_day(day)
+            return 201, {"plan": {"day": day, "slots": slots, "upgrades": upgrades}}
+
+        return self._idempotent(caller, "/plans", doc, key, apply)
+
+    def _compute_plan(self, day: int, slots: int) -> list[dict]:
+        """Rules 3 and 4 of §1, with the starting policy of §14: open exposures that
+        can be closed today, heaviest first, one upgrade per deployment and package."""
+        if slots == 0:
+            return []
+        deployments = self.store.all(
+            "SELECT deployment_id, packages, criticality, windows FROM deployments")
+        running = {row["deployment_id"]: json.loads(row["packages"]) for row in deployments}
+        criticality = {row["deployment_id"]: row["criticality"] for row in deployments}
+        windows = {row["deployment_id"]: json.loads(row["windows"]) for row in deployments}
+        advisories = {row["advisory_id"]: {**row, "ranges": json.loads(row["ranges"])}
+                      for row in self.store.all(
+                          "SELECT advisory_id, package, ranges, severity, exploited_day "
+                          "FROM advisories")}
+        releases: dict[str, list[str]] = {}
+        for row in self.store.all("SELECT package, version FROM releases"):
+            releases.setdefault(row["package"], []).append(row["version"])
+
+        open_by_pair: dict[tuple[str, str], list[str]] = {}
+        candidates = []
+        for row in self.store.all(
+                "SELECT deployment_id, advisory_id, package, version, fix_by FROM exposures"):
+            deployment_id, package = row["deployment_id"], row["package"]
+            if day % 7 not in windows[deployment_id]:
+                continue
+            if package not in running[deployment_id]:
+                continue
+            advisory = advisories[row["advisory_id"]]
+            open_by_pair.setdefault((deployment_id, package), []).append(row["advisory_id"])
+            if not any(version_of(v) > version_of(row["version"])
+                       and not inside(v, advisory["ranges"])
+                       for v in releases.get(package, ())):
+                continue
+            weight = weight_of(criticality[deployment_id], advisory["severity"],
+                               advisory["exploited_day"], day, row["fix_by"])
+            candidates.append((-weight, deployment_id, row["advisory_id"], package,
+                               row["version"]))
+        candidates.sort()
+
+        chosen: dict[tuple[str, str], str] = {}
+        order: list[tuple[str, str]] = []
+        for _, deployment_id, advisory_id, package, running_version in candidates:
+            if len(chosen) >= slots:
+                break
+            pair = (deployment_id, package)
+            if pair in chosen:
+                continue
+            newer = sorted((v for v in releases.get(package, ())
+                            if version_of(v) > version_of(running_version)), key=version_of)
+            target = next((v for v in newer
+                           if all(not inside(v, advisories[other]["ranges"])
+                                  for other in open_by_pair[pair])), None)
+            if target is None:
+                target = next((v for v in newer
+                               if not inside(v, advisories[advisory_id]["ranges"])), None)
+            if target is None:
+                continue
+            chosen[pair] = target
+            order.append(pair)
+        return [{"deployment_id": deployment_id, "package": package,
+                 "version": chosen[(deployment_id, package)]} for deployment_id, package in order]
+
+    # ---- summary (§11) ------------------------------------------------------------
+
+    def _summary(self, caller, params, query, headers, body):
+        with self.store.held():
+            day = self._highest()
+            key = (day, self._version)
+            if self._summary_cache is not None and self._summary_cache[0] == key:
+                return 200, self._summary_cache[1]
+            rows = self.store.all(
+                "SELECT e.fix_by, a.severity, a.exploited_day, d.criticality "
+                "FROM exposures e "
+                "JOIN advisories a ON a.advisory_id = e.advisory_id "
+                "JOIN deployments d ON d.deployment_id = e.deployment_id")
+            risk = sum(weight_of(row["criticality"], row["severity"],
+                                 row["exploited_day"], day, row["fix_by"]) for row in rows)
+            payload = {"day": day, "open_exposures": len(rows),
+                       "overdue": sum(1 for row in rows if day > row["fix_by"]),
+                       "exploited_open": sum(1 for row in rows
+                                             if row["exploited_day"] is not None),
+                       "risk": risk}
+            self._summary_cache = (key, payload)
+            return 200, payload
+
+    # ---- exposure bookkeeping -----------------------------------------------------
+
+    def _rescan(self, deployment_id: str, day: int, running: dict) -> None:
+        """Open and close exposures for a scan: what runs is what the latest scan said."""
+        advisories, by_package = {}, {}
+        if running:
+            marks = ", ".join("?" for _ in running)
+            for row in self.store.all(
+                    "SELECT advisory_id, package, ranges, severity, published_day "
+                    f"FROM advisories WHERE package IN ({marks})", tuple(running)):
+                row["ranges"] = json.loads(row["ranges"])
+                advisories[row["advisory_id"]] = row
+                by_package.setdefault(row["package"], []).append(row)
+        kept = set()
+        for exposure in self.store.all(
+                "SELECT advisory_id, package, version FROM exposures WHERE deployment_id=?",
+                (deployment_id,)):
+            advisory = advisories.get(exposure["advisory_id"])
+            current = running.get(exposure["package"])
+            if advisory is not None and current is not None \
+                    and inside(current, advisory["ranges"]):
+                kept.add(exposure["advisory_id"])
+                if current != exposure["version"]:
+                    self.store.run("UPDATE exposures SET version=? "
+                                   "WHERE deployment_id=? AND advisory_id=?",
+                                   (current, deployment_id, exposure["advisory_id"]))
+            else:
+                self.store.run("DELETE FROM exposures WHERE deployment_id=? AND advisory_id=?",
+                               (deployment_id, exposure["advisory_id"]))
+        for package, version in running.items():
+            for advisory in by_package.get(package, ()):
+                if advisory["advisory_id"] in kept:
+                    continue
+                if inside(version, advisory["ranges"]):
+                    self._open_exposure(deployment_id, advisory, day, version)
+
+    def _open_on_publish(self, advisory: dict) -> None:
+        """An advisory opens exposures on every deployment already running a covered version."""
+        for row in self.store.all("SELECT deployment_id, packages, last_scan_day FROM deployments"):
+            packages = json.loads(row["packages"])
+            version = packages.get(advisory["package"])
+            if version is None or not inside(version, advisory["ranges"]):
+                continue
+            if self.store.one("SELECT 1 FROM exposures WHERE deployment_id=? AND advisory_id=?",
+                              (row["deployment_id"], advisory["advisory_id"])):
+                continue
+            self._open_exposure(row["deployment_id"], advisory,
+                                row["last_scan_day"] if row["last_scan_day"] is not None
+                                else advisory["published_day"], version)
+
+    def _open_exposure(self, deployment_id: str, advisory: dict, day: int,
+                       version: str) -> None:
+        opened = max(day, advisory["published_day"])
+        self.store.run(
+            "INSERT OR IGNORE INTO exposures (deployment_id, advisory_id, package, version, "
+            "opened_day, fix_by) VALUES (?, ?, ?, ?, ?, ?)",
+            (deployment_id, advisory["advisory_id"], advisory["package"], version, opened,
+             fix_by_of(opened, advisory["severity"])))
+
+    # ---- days and retries (§3, §12) ----------------------------------------------
+
+    def _highest(self) -> int:
+        return self.store.meta_int("highest_day")
+
+    def _highest_read(self) -> int:
+        row = self.store.read_one("SELECT value FROM meta WHERE key='highest_day'")
+        return int(row["value"]) if row else 0
+
+    def _stale(self, day: int) -> None:
+        if day < self._highest():
+            raise ApiError(409, "stale_time", f"day {day} is behind {self._highest()}")
+
+    def _accept_day(self, day: int) -> None:
+        if day > self._highest():
+            self.store.meta_set("highest_day", day)
+
+    def _idempotent(self, caller: Caller, path: str, doc: dict, key: str, apply):
+        """Replay the first answer for a repeated key, or run `apply` once (§12)."""
+        canonical = json.dumps(doc, sort_keys=True, separators=(",", ":"))
+        with self.store.tx():
+            row = self.store.one(
+                "SELECT path, body, status, response FROM idempotency "
+                "WHERE kind=? AND ref=? AND key=?", (caller.kind, caller.ref, key))
+            if row is not None:
+                if row["path"] != path or row["body"] != canonical:
+                    raise ApiError(409, "idempotency_key_reuse",
+                                   "that key was used for another request")
+                return row["status"], json.loads(row["response"])
+            try:
+                status, payload = apply()
+            except ApiError as exc:
+                status, payload = exc.status, exc.payload
+            self.store.run(
+                "INSERT INTO idempotency (kind, ref, key, path, body, status, response) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (caller.kind, caller.ref, key, path, canonical, status,
+                 json.dumps(payload)))
+            self._version += 1
+            return status, payload
+
+    # ---- request fields ----------------------------------------------------------
+
+    def _key_header(self, headers) -> str:
+        value = headers.get("Idempotency-Key") if headers is not None else None
+        if not isinstance(value, str) or not 1 <= len(value) <= KEY_MAX:
+            fail(f"an Idempotency-Key of 1 to {KEY_MAX} characters is required")
+        return value
+
+    def _object(self, body: bytes) -> dict:
+        try:
+            doc = json.loads(body.decode("utf-8")) if body else None
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            fail("the body is not JSON")
+        if not isinstance(doc, dict):
+            fail("the body is not a JSON object")
+        return doc
+
+    @staticmethod
+    def _fields(doc: dict, allowed: set, required: set) -> None:
+        extra = set(doc) - allowed
+        if extra:
+            fail(f"unknown field {sorted(extra)[0]}")
+        missing = required - set(doc)
+        if missing:
+            fail(f"missing field {sorted(missing)[0]}")
+
+    def _day(self, value) -> int:
+        if not _is_int(value) or value < 0:
+            fail("day must be an integer of 0 or more")
+        return value
+
+    def _int_range(self, value, low: int, high: int, name: str) -> int:
+        if not _is_int(value) or not low <= value <= high:
+            fail(f"{name} must be an integer from {low} to {high}")
+        return value
+
+    def _ident(self, value, name: str) -> str:
+        if not isinstance(value, str) or not IDENT.fullmatch(value):
+            fail(f"{name} is not a valid id")
+        return value
+
+    def _package(self, value) -> str:
+        if not isinstance(value, str) or not PACKAGE.fullmatch(value):
+            fail("package is not a valid package name")
+        return value
+
+    def _windows(self, value) -> list[int]:
+        if not isinstance(value, list) or not value:
+            fail("windows must be a non-empty list")
+        if not all(_is_int(day) and 0 <= day <= 6 for day in value):
+            fail("windows are integers from 0 to 6")
+        if len(set(value)) != len(value):
+            fail("windows must be distinct")
+        return list(value)
+
+    def _packages(self, value) -> dict[str, str]:
+        if not isinstance(value, list):
+            fail("packages must be a list")
+        running: dict[str, str] = {}
+        for item in value:
+            if not isinstance(item, dict):
+                fail("a package must be an object")
+            self._fields(item, {"package", "version"}, {"package", "version"})
+            package = self._package(item["package"])
+            version_of(item["version"])
+            if package in running:
+                fail("a package is listed twice")
+            running[package] = item["version"]
+        return running
+
+    def _ranges(self, value) -> list[dict]:
+        if not isinstance(value, list) or not 1 <= len(value) <= 10:
+            fail("ranges holds 1 to 10 ranges")
+        ranges = []
+        for item in value:
+            if not isinstance(item, dict):
+                fail("a range must be an object")
+            self._fields(item, {"introduced", "fixed"}, {"introduced", "fixed"})
+            introduced, fixed = item["introduced"], item["fixed"]
+            if introduced is not None:
+                version_of(introduced, "introduced")
+            if fixed is not None:
+                version_of(fixed, "fixed")
+            if introduced is not None and fixed is not None \
+                    and version_of(introduced) >= version_of(fixed):
+                fail("introduced is older than fixed")
+            ranges.append({"introduced": introduced, "fixed": fixed})
+        return ranges
