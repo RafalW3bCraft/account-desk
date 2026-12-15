@@ -1,24 +1,24 @@
 {
   "workspace": "/home/watcher/dark-factory-run",
-  "sessions": 4,
+  "sessions": 3,
   "models": {
     "deepseek-v4p1-flash-1017-ultrafast": {
-      "input": 5175815,
+      "input": 4326193,
       "cache_write": 0,
-      "cache_read": 506340074,
-      "output": 859307,
-      "first": "2026-12-15T08:41:24.423Z",
-      "last": "2026-12-15T14:22:59.001Z",
-      "sessions": 4
+      "cache_read": 457056576,
+      "output": 812360,
+      "first": "2026-12-15T11:35:32.221Z",
+      "last": "2026-12-15T15:05:17.180Z",
+      "sessions": 3
     },
     "glm-5p3-flash": {
-      "input": 2230140,
+      "input": 2070136,
       "cache_write": 0,
-      "cache_read": 19565556,
-      "output": 72679,
-      "first": "2026-12-15T09:02:06.682Z",
+      "cache_read": 16197508,
+      "output": 49220,
+      "first": "2026-12-15T11:37:17.201Z",
       "last": "2026-12-15T14:15:32.586Z",
-      "sessions": 4
+      "sessions": 3
     }
   }
 }
