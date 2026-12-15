@@ -691,7 +691,10 @@ class ExposureService:
             deployment = row["deployment_id"]
             if deployment not in context:
                 context[deployment] = self._read_context(deployment, day, cut)
-        payload = {"exposures": [self._shown(row, day, cut, context) for row in page],
+        states = self._advisory_states(day, cut)
+        accepted = self._acceptance_map(day, cut)
+        payload = {"exposures": [self._shown(row, day, cut, context, states, accepted)
+                                 for row in page],
                    "has_more": has_more}
         if len(self._page_cache) > 16:
             self._page_cache.clear()
@@ -712,16 +715,17 @@ class ExposureService:
                     for entry in json.loads(row["packages"])} if row else {}
         return packages, self._tops_of(packages)
 
-    def _shown(self, row: dict, day: int, cut, context: dict) -> dict:
+    def _shown(self, row: dict, day: int, cut, context: dict, states: dict,
+               accepted: dict) -> dict:
         deployment_id = row["deployment_id"]
         packages, tops = context[deployment_id]
         key = f"{row['ecosystem']}/{row['package']}"
         version = packages.get(key, "")
         via = tops.get(key, [])
-        advisory = self._advisory_state(row["advisory_id"], day, cut)
+        advisory = states.get(row["advisory_id"])
         due = fix_by_of(row["opened_day"], advisory["severity"]) if advisory else \
             row["opened_day"]
-        until = self._accepted_until(deployment_id, row["advisory_id"], day, cut)
+        until = accepted.get((deployment_id, row["advisory_id"]))
         exploited = advisory is not None and advisory["exploited_day"] is not None \
             and advisory["exploited_day"] <= day
         return {"deployment_id": deployment_id, "advisory_id": row["advisory_id"],
@@ -731,6 +735,41 @@ class ExposureService:
                 "exploited": exploited,
                 "overdue": day > due and until is None,
                 "accepted_until": until}
+
+    def _advisory_states(self, day: int, cut) -> dict:
+        """Every advisory's severity and exploited day at the end of `day`, batched."""
+        if cut is None:
+            revisions = self.store.read(
+                "SELECT advisory_id, severity FROM advisory_revisions WHERE day<=? "
+                "ORDER BY day, seq", (day,))
+            flags = self.store.read("SELECT advisory_id, exploited_day FROM advisories")
+        else:
+            revisions = self.store.read(
+                "SELECT advisory_id, severity FROM advisory_revisions WHERE day<=? "
+                "AND seq<? ORDER BY day, seq", (day, cut))
+            flags = self.store.read(
+                "SELECT advisory_id, exploited_day FROM advisories WHERE exploited_seq<?",
+                (cut,))
+        states = {}
+        for row in revisions:
+            states[row["advisory_id"]] = {"severity": row["severity"],
+                                          "exploited_day": None}
+        for row in flags:
+            if row["advisory_id"] in states:
+                states[row["advisory_id"]]["exploited_day"] = row["exploited_day"]
+        return states
+
+    def _acceptance_map(self, day: int, cut) -> dict:
+        """The highest `until` covering `day` per (deployment, advisory)."""
+        sql = ("SELECT deployment_id, advisory_id, MAX(until_day) AS until FROM acceptances "
+               "WHERE from_day<=? AND until_day>=?")
+        args = [day, day]
+        if cut is not None:
+            sql += " AND seq<?"
+            args.append(cut)
+        sql += " GROUP BY deployment_id, advisory_id"
+        return {(row["deployment_id"], row["advisory_id"]): row["until"]
+                for row in self.store.read(sql, tuple(args))}
 
     def _advisory_state(self, advisory_id: str, day: int, cut):
         """An advisory's severity and exploited day at the end of `day`."""
@@ -1335,13 +1374,15 @@ class ExposureService:
             total, overdue, exploited_open = 0, 0, 0
             risk = 0
             criticality: dict = {}
+            states = self._advisory_states(day, cut)
+            accepted = self._acceptance_map(day, cut)
             for row in rows:
                 deployment_id, advisory_id = row["deployment_id"], row["advisory_id"]
-                advisory = self._advisory_state(advisory_id, day, cut)
+                advisory = states.get(advisory_id)
                 if advisory is None:
                     continue
                 due = fix_by_of(row["opened_day"], advisory["severity"])
-                until = self._accepted_until(deployment_id, advisory_id, day, cut)
+                until = accepted.get((deployment_id, advisory_id))
                 exploited = advisory["exploited_day"] is not None \
                     and advisory["exploited_day"] <= day
                 total += 1

@@ -213,12 +213,15 @@ ROW_SPECS = {
                   "package": str, "opened_day": int, "closed_day": _int_or_none},
     "acceptances": {"deployment_id": str, "advisory_id": str, "from": int, "until": int,
                     "day": int, "seq": int},
+    "request_days": {"seq": int, "day": int},
     "plans": {"day": int, "slots": int, "upgrades": list, "seq": int},
     "yanks": {"ecosystem": str, "package": str, "version": str, "day": int, "seq": int},
     "freezes": {"deployment_id": str, "from": int, "until": int, "day": int, "seq": int},
     "idempotency": {"kind": str, "ref": str, "key": str, "path": str, "body": str,
                     "status": int, "response": str},
 }
+
+ROW_SPECS_ORDER = tuple(ROW_SPECS.items())
 
 # A stage-3 export: advisories never amended or withdrawn, exposures with a version and a
 # fix-by day, no acceptances and no request-day log.
@@ -285,6 +288,8 @@ JSON_COLUMNS = {
 # `from` and `until` are SQL keywords; the export names them as the document does.
 SELECT_COLUMNS = {
     "freezes": 'deployment_id, from_day AS "from", until_day AS "until", day, seq',
+    "acceptances": 'deployment_id, advisory_id, from_day AS "from", '
+                   'until_day AS "until", day, seq',
 }
 
 
