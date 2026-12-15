@@ -61,10 +61,14 @@
         </button>
       </form>
       <div class="hint">
-        <button type="button" id="tryPr">Try DealPilotAI PR #17</button
+        <button type="submit" form="search" formnovalidate id="tryPr">Try DealPilotAI PR #17</button
         ><span>Uses live public GitHub data</span>
       </div>
       <p id="message" role="status"></p>
+      <div id="changed" hidden>
+        <span id="selection" role="status"></span>
+        <button id="restore" type="button">Restore inputs</button>
+      </div>
       <section id="report" aria-label="Release comparison">
         <div class="context">
           <span id="mode"></span><strong id="name"></strong

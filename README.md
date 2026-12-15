@@ -2,7 +2,11 @@
 
 **Did the tests pass on the commit we plan to ship?** Paste a public GitHub pull request or compare two revisions. Release Lens separates the proposed code from the merged code, links to their automated checks and exports a decision brief. Release Lens is for small teams where the person approving a deploy did not write every change.
 
-### Run in under a minute
+### Try the Fireworks build
+
+This branch contains the new [Release Lens source](live/lens/) and the existing Account Desk workspace. The walkthrough below covers the Fireworks entry. No account setup or private integrations are needed.
+
+#### Run inside Account Desk
 
 Use Node.js 22.13 or newer. No dependencies, login or API key are required for the app.
 
@@ -14,7 +18,11 @@ npm start
 
 Open [Release Lens](http://127.0.0.1:5173/lens/) or select **Open Release Lens** in Account Desk. Keep this private workspace on loopback.
 
-**Live walkthrough.** Choose **Try DealPilotAI PR #17** or paste [the PR URL](https://github.com/RafalW3bCraft/DealPilotAI/pull/17) with both ref fields blank. Look for **Tests and coverage** under the selected commit. Follow either Python job to its failing step, then expand **View GitHub results** to inspect the other checks. The December 15 check showed eight failed jobs on [merge run 48300955553](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48300955553) and a separate [PR head run 48299410489](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48299410489). Results can change. Choose **Recheck** to refresh checks for the same revisions. Choose **Compare** to resolve the latest revisions and reload files and issues. Preview and save the brief to see both commit IDs, timestamps and linked evidence.
+#### Run as a portable demo
+
+From the same checkout, run `node scripts/lens_demo.mjs` and open `dist/Release-Lens.html` in your browser. Only this file is needed. The fictional scenario works offline. Live comparisons contact the public GitHub API and may be rate-limited. The header links to the source branch. Copy the file outside `dist` before starting or rebuilding the workspace, which regenerates that directory.
+
+**Live walkthrough.** Choose **Try DealPilotAI PR #17** or paste [the PR URL](https://github.com/RafalW3bCraft/DealPilotAI/pull/17) with both ref fields blank. Look for **Tests and coverage** under the selected commit. Follow either Python job to its failing step, then expand **View GitHub results** to inspect the other checks. The December 15 check showed eight failed jobs on [merge run 48300955553](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48300955553) and a separate [PR head run 48299410489](https://github.com/RafalW3bCraft/DealPilotAI/actions/runs/48299410489). Results can change. Choose **Recheck** to refresh checks for the same revisions. Choose **Compare** to resolve the latest revisions and reload files and issues. If you change the inputs, **Restore inputs** returns to the displayed selection without replacing your notes or fetching data. Preview and save the brief to see both commit IDs, timestamps and linked evidence.
 
 **From Account Desk.** Open **MCP tools**, enter a public repository and choose **Prepare handoff**. Choose a recent commit under **Review a public commit in Release Lens**. Only the public repository name and commit ID are passed to the new tab. Review the selection and press **Compare**. Private GitHub activity is excluded.
 
@@ -36,19 +44,26 @@ In the decision brief, open **Draft team update** for an editable, copy-only sum
 
 ### Verification
 
-Run `npm test` followed by `npm run build`. For optional browser regression tests, install Python Playwright and its Chromium browser, start the workspace and run `python scripts/lens_browser.py`. Set `LENS_LIVE=1` for a live repository comparison and `LENS_LIVE_PR=1` for the live pull request and downloaded brief. The browser tests cover four widths, keyboard navigation, the scenario reset, unsaved notes, exports, invalid input and simulated outages.
+Run `npm test` followed by `npm run build`. For optional browser regression tests, install Python Playwright and its Chromium browser, start the workspace and run `python scripts/lens_browser.py`. Set `LENS_LIVE=1` for a live repository comparison and `LENS_LIVE_PR=1` for the live pull request and downloaded brief. To test the standalone file too, generate it after starting the workspace and set `LENS_PORTABLE=dist/Release-Lens.html`. This also runs the live PR check in the portable version when enabled. The browser tests cover four widths, keyboard navigation, the scenario reset, unsaved notes, exports, invalid input and simulated outages.
 
 ### Buildathon scope and credits
 
 Release Lens started during the December 2026 buildathon in `live/lens/`. The comparison engine, change map, PR and commit verification, public handoff links, what-if checks, export and associated tests are new. Account Desk at [5b3545d](https://github.com/RafalW3bCraft/account-desk/commit/5b3545d88c1a125c6d3bfdf240fa57debbda6b0c) supplied the existing workspace, build system, local server and a separate recent-activity handoff. The older integrations described below are outside the scope of this entry.
 
-Initial implementation, commit verification, failed-step grouping, team drafts and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
-=======
-# Account Desk · Dark Factory preparation
+Initial implementation, commit verification, failed-step grouping, team drafts, portable demo, form recovery and tests used OpenAI Codex. GitHub provides public repository data. Playwright and Chromium are used for optional verification. No verified Nexus-assisted contribution is claimed for this initial version.
+
+---
+
+<details>
+<summary>Separate Account Desk project documentation · outside the Fireworks entry</summary>
+
+## Account Desk · Dark Factory preparation
 
 **[Open the BAND setup and verification guide](FACTORY.md)** · [Planner](mandates/planner.md) · [Builder](mandates/builder.md) · [Checker](mandates/checker.md)
 
 **Team void · Exposure track.** This is the factory preparation branch. Follow the guide above to prepare the actual seat files. The judged run must start with an empty result repository. The application documented below predates the event and is excluded from the judged work.
+
+</details>
 
 ---
 

@@ -269,8 +269,40 @@ $("copyDraft").onclick = async () => {
 $("draft").oninput = () => {
   $("draftStatus").textContent = "";
 };
+// Form edits are tentative. Drafts, exports and Recheck stay bound to the
+// last successful comparison, even after a failed or cancelled request.
+const fields = ["repo", "base", "target"];
+let shownInputs;
+function readInputs() {
+  return fields.map((id) => $(id).value.trim());
+}
+function inputStatus() {
+  const changed =
+    shownInputs && readInputs().some((value, i) => value !== shownInputs[i]);
+  $("changed").hidden = !changed;
+  $("selection").textContent = changed
+    ? "Inputs changed. Recheck and export still use " +
+      data.repo +
+      " at " +
+      data.head.slice(0, 8) +
+      ". Choose Compare to load new results."
+    : "";
+}
+$("search").addEventListener("input", inputStatus);
+$("restore").onclick = () => {
+  if (loading || !shownInputs) return;
+  fields.forEach((id, i) => {
+    $(id).value = shownInputs[i];
+  });
+  inputStatus();
+  $("message").textContent =
+    "Review inputs restored. No new GitHub request was made.";
+  $("repo").focus();
+};
 function load(next) {
   data = next;
+  shownInputs = data.sample ? null : readInputs();
+  inputStatus();
   resolved.clear();
   $("note").value = "";
   $("message").textContent = data.sample
@@ -303,16 +335,12 @@ function busy(flag) {
     "base",
     "target",
     "tryPr",
+    "restore",
     "refresh",
   ])
     $(id).disabled = flag;
   $("run").textContent = flag ? "Reading…" : "Compare →";
 }
-$("tryPr").onclick = () => {
-  $("repo").value = "https://github.com/RafalW3bCraft/DealPilotAI/pull/17";
-  $("base").value = $("target").value = "";
-  $("search").requestSubmit();
-};
 $("refresh").onclick = async () => {
   if (loading || !data.ci) return;
   if (
@@ -355,9 +383,12 @@ $("refresh").onclick = async () => {
 $("search").onsubmit = async (event) => {
   event.preventDefault();
   if (loading || !canReplace()) return;
-  const repo = $("repo").value,
-    base = $("base").value,
-    target = $("target").value;
+  if (event.submitter === $("tryPr")) {
+    $("repo").value = "https://github.com/RafalW3bCraft/DealPilotAI/pull/17";
+    $("base").value = $("target").value = "";
+    inputStatus();
+  }
+  const [repo, base, target] = readInputs();
   busy(true);
   $("message").textContent = "Reading GitHub commits, checks and issues…";
   try {

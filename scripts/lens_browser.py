@@ -144,6 +144,27 @@ with sync_playwright() as playwright:
     assert page.locator(".revision").last.locator("strong").inner_text() == "Hold"
     page.locator("#check-Data").check()
     page.locator("#note").fill("Retain this note")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    page.locator("#tryPr").press("Enter")
+    assert page.locator("#repo").input_value() == "https://github.com/acme/tools/pull/17"
+    assert page.locator("#changed").is_hidden()
+    page.locator("#repo").fill("invalid")
+    assert "acme/tools at dddddddd" in page.locator("#selection").inner_text()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.locator("#run").click()
+    page.locator("#run:enabled").wait_for()
+    assert "Still showing" in page.locator("#message").inner_text()
+    assert page.locator("#changed").is_visible()
+    page.locator("#preview").press("Enter")
+    assert "Checks for " + merge in page.locator("#text").inner_text()
+    page.keyboard.press("Escape")
+    page.locator("#restore").press("Enter")
+    assert page.locator("#repo").input_value() == "https://github.com/acme/tools/pull/17"
+    assert page.locator("#repo").evaluate("e => e === document.activeElement")
+    assert page.locator("#changed").is_hidden()
+    assert page.locator("#note").input_value() == "Retain this note"
+    assert page.locator("#check-Data").is_checked()
+    print("PASS cancelled example, failed comparison and restored inputs")
     for mode, expected in [("failure", "Hold"), ("quota", "Hold"), ("outage", "Evidence incomplete"),
                            ("success", "Review")]:
         page.locator("#refresh").press("Enter")
@@ -223,6 +244,22 @@ with sync_playwright() as playwright:
         assert page.locator("#diff").get_attribute("href") in page.locator("#text").inner_text()
         page.locator("#close").click()
         print("PASS live GitHub comparison and export")
+    if os.getenv("LENS_PORTABLE"):
+        # Load the standalone file without the Account Desk server or a network.
+        page.context.set_offline(True)
+        page.goto(Path(os.environ["LENS_PORTABLE"]).resolve().as_uri())
+        page.locator("#check-issue-482").wait_for(timeout=8000)
+        assert page.locator("#desk").get_attribute("href").endswith("/tree/buildathon/fireworks-release-lens")
+        page.locator("#check-issue-482").press("Space")
+        assert page.locator("#status").inner_text() == "Review"
+        page.locator("#reset").click()
+        page.locator("#preview").press("Enter")
+        with page.expect_download() as pending:
+            page.locator("#save").click()
+        assert "FICTIONAL SAMPLE" in Path(pending.value.path()).read_text()
+        page.keyboard.press("Escape")
+        page.context.set_offline(False)
+        print("PASS portable offline demo and sample download")
     if os.getenv("LENS_LIVE_PR"):
         page.set_viewport_size({"width": 375, "height": 820})
         page.locator("#tryPr").click()
