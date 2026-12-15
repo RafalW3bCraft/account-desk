@@ -57,7 +57,10 @@ class Handler(BaseHTTPRequestHandler):
     """One request at a time per connection; the server runs one thread per connection."""
 
     protocol_version = "HTTP/1.1"
-    server_version = "Exposure/2"
+    server_version = "Exposure/3"
+    # A response leaves in two writes (headers, body); with Nagle on, a small body waits
+    # for the peer's delayed ACK and every request costs ~40 ms.
+    disable_nagle_algorithm = True
 
     def log_message(self, *args):        # keep the container log about the service's own voice
         pass
