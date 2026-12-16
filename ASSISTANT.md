@@ -123,3 +123,15 @@ deletes all entries for that owner. The in-app UI and API are available in the
 local workspace and hosted owner-scoped API; practice mode blocks memory so
 fictional practice data stays separate. Do not store passwords, tokens or
 other credentials in memory. Memory retention is not secure disk erasure.
+
+### Skills catalog
+
+Open **Skills** to search built-in reviewed manifests and personal templates.
+Each entry shows its publisher, version, requested permissions, tools, data
+destinations and example inputs. Installing, enabling, disabling, pinning,
+updating and uninstalling only changes owner-scoped metadata. Skills are data,
+not code: arbitrary script fields are rejected and nothing in this catalog is
+executed automatically. Personal templates are stored for the signed-in owner
+and can be removed. Practice mode blocks the skills API so practice data stays
+separate. A skill’s requested tools are informational; use the normal tool and
+approval controls before any write.

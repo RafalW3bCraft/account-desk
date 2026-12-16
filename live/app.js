@@ -7,6 +7,7 @@ const pages = {
   compose: "Compose",
   files: "Files",
   memory: "Memory",
+  skills: "Skills",
   calendar: "Calendar",
   media: "Audio & video",
   team: "Team updates",
@@ -1364,6 +1365,7 @@ function render(out, append = false) {
   }
   access = out;
   if (page === "memory") void loadMemory().catch(error => memoryStatus(error.message));
+  if (page === "skills") void loadSkills().catch(error => skillStatus(error.message));
   $("practicePanel").hidden = !out.practice;
   $("startPractice").hidden = !out.practice;
   $("workspaceMode").textContent = out.practice ? "FICTIONAL PRACTICE · NO LIVE PROVIDERS" : "PRIVATE WORKSPACE";
@@ -1852,3 +1854,75 @@ $("memoryClear").onclick = () => {
     memoryStatus(`Deleted ${out.cleared} memories.`);
   });
 };
+
+let skillRows = [];
+function skillStatus(text, focus = false) {
+  $("skillStatus").textContent = text;
+  if (focus) $("skillStatus").focus({ preventScroll: true });
+}
+async function skillRequest(op, data = {}) {
+  return post({ op: "skills:" + op, ...data });
+}
+function skillListText(label, values) {
+  return label + ": " + (values.length ? values.join(", ") : "none");
+}
+function renderSkills() {
+  const list = $("skillList");
+  list.replaceChildren();
+  if (!skillRows.length) {
+    add(list, "p", "No skills match that search.");
+    return;
+  }
+  for (const skill of skillRows) {
+    const card = add(list, "article", "");
+    card.className = "practice-card";
+    const heading = add(card, "h3", skill.name + (skill.pinned ? " · pinned" : ""));
+    add(card, "p", `${skill.publisher} · version ${skill.version} · ${skill.installed ? (skill.enabled ? "installed and enabled" : "installed but disabled") : "available"}`);
+    add(card, "p", skill.description);
+    for (const [label, values] of [["Permissions", skill.permissions], ["Requested tools", skill.tools], ["Data destinations", skill.destinations], ["Example inputs", skill.examples]])
+      add(card, "p", skillListText(label, values));
+    const controls = add(card, "div", "");
+    controls.className = "actions";
+    const button = (label, handler) => {
+      const node = add(controls, "button", label);
+      node.type = "button";
+      node.onclick = () => run(async () => {
+        const out = await handler();
+        await loadSkills(val("skillQuery"));
+        skillStatus(out.removed ? "Skill removed from this account." : "Skill updated. Review its tools and permissions before using it.", true);
+      });
+      return node;
+    };
+    if (!skill.installed) button("Install skill", () => skillRequest("install", { id: skill.id }));
+    else {
+      if (skill.enabled) button("Disable skill", () => skillRequest("disable", { id: skill.id }));
+      else button("Enable skill", () => skillRequest("enable", { id: skill.id }));
+      if (skill.builtin) button("Update skill", () => skillRequest("update", { id: skill.id }));
+      button(skill.pinned ? "Unpin skill" : "Pin skill", () => skillRequest(skill.pinned ? "unpin" : "pin", { id: skill.id }));
+      button("Uninstall skill", () => skillRequest("remove", { id: skill.id }));
+    }
+  }
+}
+async function loadSkills(query = "") {
+  const out = await skillRequest("catalog", { query });
+  skillRows = out.skills;
+  renderSkills();
+  skillStatus(query ? `${out.skills.length} matching skills.` : `${out.skills.length} skills in the catalog.`);
+}
+on("skillSearch", async () => {
+  await loadSkills(val("skillQuery"));
+});
+on("skillSave", async () => {
+  const split = value => value.split(",").map(item => item.trim()).filter(Boolean);
+  const examples = val("skillExamples").split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+  const out = await skillRequest("save", {
+    name: val("skillName"), description: val("skillDescription"),
+    permissions: split(val("skillPermissions")), tools: split(val("skillTools")),
+    destinations: split(val("skillDestinations")), examples,
+  });
+  for (const id of ["skillName", "skillDescription", "skillPermissions", "skillTools", "skillDestinations", "skillExamples"])
+    $(id).value = "";
+  await loadSkills();
+  skillStatus("Personal template saved as data. It did not run any script.", true);
+  return () => $("skillName").focus();
+});

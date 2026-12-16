@@ -26,7 +26,7 @@
       <nav aria-label="Workspace">
         <a href="#assistant">Assistant</a><a href="#repo">GitHub</a
         ><a href="#mail">Inbox</a><a href="#compose">Compose</a
-        ><a href="#calendar">Calendar</a><a href="#files">Files</a><a href="#memory">Memory</a><a href="#media">Audio &amp; video</a
+        ><a href="#calendar">Calendar</a><a href="#files">Files</a><a href="#memory">Memory</a><a href="#skills">Skills</a><a href="#media">Audio &amp; video</a
         ><a href="#team">Team</a><a href="#mcp">MCP tools</a
         ><a href="#browser">Browser</a><a href="#connections">Connections</a>
       </nav>
@@ -175,6 +175,32 @@
               </p>
               <button>Search inbox</button>
             </form>
+          </section>
+          <section id="skills" hidden>
+            <h2>Skills</h2>
+            <p>Skills are reviewed manifests, not scripts. Each shows its publisher, version, requested tools, permissions, data destinations and examples. You choose whether to install or enable one.</p>
+            <form id="skillSearch">
+              <label for="skillQuery">Search skills</label>
+              <input id="skillQuery" maxlength="120" placeholder="Name, tool, permission or destination" />
+              <button>Search skills</button>
+            </form>
+            <form id="skillSave">
+              <label for="skillName">Personal template name</label>
+              <input id="skillName" maxlength="100" required />
+              <label for="skillDescription">Description</label>
+              <textarea id="skillDescription" maxlength="600" required></textarea>
+              <label for="skillPermissions">Permissions (comma-separated)</label>
+              <input id="skillPermissions" maxlength="600" placeholder="read:gmail, draft:gmail" />
+              <label for="skillTools">Requested tools (comma-separated)</label>
+              <input id="skillTools" maxlength="600" placeholder="gmail.search, gmail.thread" />
+              <label for="skillDestinations">Data destinations (comma-separated)</label>
+              <input id="skillDestinations" maxlength="600" placeholder="Gmail" />
+              <label for="skillExamples">Example inputs (one per line)</label>
+              <textarea id="skillExamples" maxlength="1200"></textarea>
+              <button>Save personal template</button>
+            </form>
+            <p id="skillStatus" role="status" tabindex="-1"></p>
+            <div id="skillList"></div>
           </section>
           <section id="memory" hidden>
             <h2>Memory</h2>

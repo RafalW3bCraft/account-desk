@@ -72,3 +72,9 @@ The **Memory** view stores only entries you explicitly save, with optional
 expiry and labels. Search, edit, preview, export and clear controls are in
 that view. Selected memory is added to the composer only after you choose
 **Use in composer**. See `ASSISTANT.md` for scope and retention details.
+
+### Skills
+
+The **Skills** view lists reviewed built-in manifests and personal templates,
+with requested permissions, tools, destinations and examples. Skills are
+metadata only; no downloaded or personal script is executed. See `ASSISTANT.md`.

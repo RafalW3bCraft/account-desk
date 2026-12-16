@@ -9,7 +9,7 @@ for (const [path, name, type] of [
   files[path] = [await read(name), type + "; charset=utf-8"];
 }
 const internal =
-  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory)\.js";$/gm;
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills)\.js";$/gm;
 const bundle =
   "const files=" +
   JSON.stringify(files) +
@@ -21,6 +21,8 @@ const bundle =
   (await read("practice.js")).replace(/^export /gm, "") +
   "\n" +
   (await read("memory.js")).replace(/^export /gm, "") +
+  "\n" +
+  (await read("skills.js")).replace(/^export /gm, "") +
   "\n" +
   (await read("worker.js")).replace(internal, "");
 if (/^import\s/m.test(bundle)) throw new Error("Unexpected Worker import");

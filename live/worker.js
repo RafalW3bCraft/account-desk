@@ -1,6 +1,7 @@
 /* global files */
 import { practice } from "./practice.js";
 import { memory } from "./memory.js";
+import { skills } from "./skills.js";
 import { deskRpc } from "./mcp.js";
 import {
   api,
@@ -575,6 +576,10 @@ async function handle(env, ctx, owner, d) {
   }
   if (env.DESK_LOCAL === true && env.DESK_PRACTICE === true && d.op !== "status")
     return json({ error: "Live providers are unavailable in practice. Restart without practice mode to use them." }, 403);
+  if (typeof d.op === "string" && d.op.startsWith("skills:")) {
+    const { status, ...result } = await skills(db, owner, d, now);
+    return json(result, status || 200);
+  }
   if (typeof d.op === "string" && d.op.startsWith("memory:")) {
     const { status, ...result } = await memory(db, owner, d, now);
     return json(result, status || 200);
@@ -697,6 +702,7 @@ async function handle(env, ctx, owner, d) {
       local: env.DESK_LOCAL === true,
       practice: env.DESK_LOCAL === true && env.DESK_PRACTICE === true,
       memory: true,
+      skills: true,
       google: env.DESK_LOCAL
         ? Boolean(env.DESK_LOCAL_GOOGLE)
         : Boolean(ctx?.props?.CONNECTORS),
