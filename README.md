@@ -78,3 +78,12 @@ that view. Selected memory is added to the composer only after you choose
 The **Skills** view lists reviewed built-in manifests and personal templates,
 with requested permissions, tools, destinations and examples. Skills are
 metadata only; no downloaded or personal script is executed. See `ASSISTANT.md`.
+
+To exercise the local connected Inbox → Drive → Calendar follow-up with a
+fictional provider and a real browser, run
+`DESK_BROWSER_SCENARIO=connected npm run test:browser`. It starts a disposable
+local server, blocks external requests, checks that a changed proposal prevents
+a draft write, saves a fixture draft after fresh review, and reopens the saved
+checkpoint after a server restart. Set `DESK_BROWSER=firefox` to repeat with
+Firefox. No real credentials are required. These commands need loopback access
+and installed Playwright browsers; syntax checks alone do not verify them.
