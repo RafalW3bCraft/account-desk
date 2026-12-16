@@ -172,3 +172,15 @@ the bounded range before dispatch. The local adapter appends with
 returned updated range back and verifies the row before recording a receipt.
 This is local-only. Literal cell updates, row replacements, deletion and
 sharing are not implemented here.
+
+### Calendar time zones and conflicts
+
+Calendar searches cover seven local days, including daylight-saving shifts,
+and show each slot's UTC time and local offset. A manually entered local
+minute that is skipped or repeated by a clock change is not silently adjusted;
+for a repeated minute, search from earlier and choose the exact result. Search
+and review show the primary calendar account. A selected slot cannot be booked
+on a different account. Approval checks the exact interval again and blocks an
+overlapping busy interval. Google free/busy and event creation are separate
+calls; an external change between them can still race with creation. No guest
+availability is checked and no invitations are sent.

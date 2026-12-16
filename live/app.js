@@ -655,11 +655,30 @@ function display(out, title = "Result") {
   }
   box.focus();
 }
+let selectedCalendar = null;
+const calendarTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium", timeStyle: "short",
+});
+const calendarOffset = new Intl.DateTimeFormat(undefined, { timeZoneName: "shortOffset" });
+function calendarDisplay(iso) {
+  const date = new Date(iso);
+  const offset = calendarOffset.formatToParts(date).find(part => part.type === "timeZoneName")?.value;
+  return calendarTime.format(date) + (offset ? " · " + offset : "") + " (" + iso.slice(11,16) + " UTC)";
+}
 function start() {
-  const time = new Date($("start").value);
-  if (!Number.isFinite(+time) || local(time) !== $("start").value)
-    throw Error("Choose a valid date and time.");
-  return time.toISOString();
+  const input = $("start").value;
+  if (selectedCalendar && local(selectedCalendar.start) === input) return selectedCalendar.start;
+  const wall = Date.parse(input + ":00Z");
+  if (!Number.isFinite(wall)) throw Error("Choose a valid date and time.");
+  const candidates = new Set();
+  for (const hours of [-36, -18, 0, 18, 36]) {
+    const offset = new Date(wall + hours * 3600000).getTimezoneOffset();
+    const candidate = new Date(wall + offset * 60000);
+    if (local(candidate) === input) candidates.add(candidate.toISOString());
+  }
+  if (!candidates.size) throw Error("That local time does not exist. Choose a time after the clock change.");
+  if (candidates.size !== 1) throw Error("That local time occurs twice. Start the search earlier and choose a result with the intended UTC offset.");
+  return candidates.values().next().value;
 }
 function on(id, fn) {
   $(id).onsubmit = (e) => {
@@ -1170,10 +1189,12 @@ on("availability", async () => {
   });
   return () => {
     add($("slots"), "p", out.result);
+    add($("slots"), "p", `Calendar: ${out.calendarAccount} · ${out.zone} · guest availability not checked`);
     for (const t of out.slots) {
-      const button = add($("slots"), "button", when(t));
+      const button = add($("slots"), "button", calendarDisplay(t));
       button.onclick = () => {
         reset();
+        selectedCalendar = { start: t, account: out.calendarAccount };
         $("start").value = local(t);
         $("title").focus();
       };
@@ -1186,7 +1207,7 @@ on("availability", async () => {
           "Compare these 30-minute times in " +
             zone +
             ". Ask about preferences. Availability must be rechecked.\n" +
-            out.slots.map(when).join("\n"),
+            out.slots.map(calendarDisplay).join("\n"),
         );
     }
     $("slots").scrollIntoView({ block: "center" });
@@ -1216,9 +1237,9 @@ async function review(data) {
     if (data.kind === "event")
       $("preview").textContent +=
         "\n\nLOCAL TIME\n" +
-        when(r.review.start) +
+        calendarDisplay(r.review.start) +
         " – " +
-        when(r.review.end) +
+        calendarDisplay(r.review.end) +
         " · " +
         zone;
     $("approve").textContent = kinds[data.kind];
@@ -1252,7 +1273,7 @@ $("clearThread").onclick = () => {
   $("to").focus();
 };
 on("reserve", () =>
-  review({ kind: "event", title: val("title"), start: start() }),
+  review({ kind: "event", title: val("title"), start: start(), calendarAccount: selectedCalendar?.account }),
 );
 on("generate", (kind) => {
   if (kind === "voice" && keys.ElevenLabs && val("voice"))
@@ -1292,6 +1313,7 @@ document.addEventListener("input", (e) => {
     $("taskState").textContent =
       "Project selection changed. Read activity again before preparing a briefing.";
   if (["any", "start"].includes(e.target.id)) $("slots").replaceChildren();
+  if (e.target.id === "start") selectedCalendar = null;
 });
 $("cancel").onclick = () => {
   if (!pending || busy) return;

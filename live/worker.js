@@ -1,4 +1,5 @@
 /* global files */
+import { calendarFormatter, calendarWeekEnd, calendarSlots, calendarConflict } from "./calendar.js";
 import { practice } from "./practice.js";
 import { memory } from "./memory.js";
 import { skills } from "./skills.js";
@@ -317,7 +318,9 @@ function plan(d, config) {
     };
   }
   if (kind === "event") {
-    const time = Date.parse(field(d.start));
+    const iso = field(d.start);
+    check(/^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(iso), "Choose an exact UTC calendar minute.");
+    const time = Date.parse(iso);
     check(
       time > Date.now() &&
         time < Date.now() + 366 * 86400000 &&
@@ -327,6 +330,7 @@ function plan(d, config) {
     return {
       kind,
       calendar: "Primary · private · no guests",
+      ...(d.calendarAccount ? { calendarAccount: field(d.calendarAccount, 254) } : {}),
       title: field(d.title, 160),
       start: new Date(time).toISOString(),
       end: new Date(time + half).toISOString(),
@@ -970,41 +974,29 @@ async function handle(env, ctx, owner, d) {
     });
   }
   if (d.op === "free") {
-    const first = Date.parse(field(d.start)),
-      zone = field(d.zone, 80);
+    const start = field(d.start);
+    const zone = field(d.zone, 80);
+    const first = Date.parse(start);
     check(
+      /^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(start) &&
       first >= now - 60000 && first < now + 365 * 86400000,
-      "Choose a future start within one year.",
+      "Choose a future UTC minute within one year.",
     );
-    const end = first + 7 * 86400000,
-      busy = await free(ctx, first, end);
-    const fmt = new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      hour: "2-digit",
-      hourCycle: "h23",
-      minute: "2-digit",
-      weekday: "short",
-    });
-    const slots = [];
-    for (let t = first; t + half <= end && slots.length < 5; t += half) {
-      const parts = Object.fromEntries(
-        fmt.formatToParts(t).map((x) => [x.type, x.value]),
-      );
-      const day = parts.weekday,
-        hour = parts.hour + ":" + parts.minute;
-      if (
-        !d.any &&
-        (day === "Sat" || day === "Sun" || hour < "09:00" || hour > "16:30")
-      )
-        continue;
-      if (!busy.some(([s, e]) => s < t + half && e > t))
-        slots.push(new Date(t).toISOString());
+    let formatter, end;
+    try {
+      formatter = calendarFormatter(zone);
+      end = calendarWeekEnd(formatter, first);
+    } catch {
+      throw new AssistantError("Choose a supported calendar time zone and search start.");
     }
+    const calendarAccount = await googleIdentity(ctx, "cal");
+    const busy = await free(ctx, first, end, calendarAccount);
+    const slots = calendarSlots({formatter, first: Math.max(first, Math.ceil(now/60000)*60000), end, busy, any: d.any === true});
     return json({
-      slots,
+      slots, calendarAccount, zone, windowEnd: new Date(end).toISOString(),
       result: slots.length
-        ? "Choose a free 30-minute slot."
-        : "No free slots found in the next seven days.",
+        ? "Choose a free 30-minute slot on the organizer’s calendar."
+        : "No free slots found in the next seven local days.",
     });
   }
   if (d.op === "discover") {
@@ -1244,6 +1236,8 @@ async function handle(env, ctx, owner, d) {
     }
   }
   const identity = service ? await googleIdentity(ctx, service) : null;
+  if (p.kind === "event" && p.calendarAccount)
+    check(identity === p.calendarAccount, "The calendar account changed. Check availability again.");
   const bound = await hash(
     JSON.stringify(service ? [p, key, identity] : [p, key]),
   );
@@ -1269,7 +1263,7 @@ async function handle(env, ctx, owner, d) {
       "Already attempted. Check receipts and the destination before taking another action.",
     );
     const review = service
-      ? { [service === "mail" ? "sender" : "calendar account"]: identity, ...p }
+      ? { [service === "mail" ? "sender" : service === "drive" ? "Drive account" : "calendar account"]: identity, ...p }
       : p;
     return json({ review, nonce });
   }
@@ -1285,7 +1279,7 @@ async function handle(env, ctx, owner, d) {
       Date.parse(p.end),
       identity,
     );
-    check(!busy.length, "That time is occupied. Check availability again.");
+    check(!calendarConflict(busy, Date.parse(p.start), Date.parse(p.end)), "That time is occupied. Check availability again.");
     check(
       Date.parse(p.start) > Date.now(),
       "Select a future start and review again.",
