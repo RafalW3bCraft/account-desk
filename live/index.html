@@ -116,6 +116,20 @@
                 >
               </details>
             </form>
+            <details id="followupPanel" hidden>
+              <summary>Prepare a connected client follow-up</summary>
+              <p>Search your local Gmail and Drive account. Choose the exact thread and proposal, then see two organizer times and editable draft text. No model or write is triggered by reading evidence.</p>
+              <a href="#connections">Check Google connection</a>
+              <form id="followupSearch">
+                <label for="followupMail">Gmail query</label>
+                <input id="followupMail" maxlength="300" required placeholder="Cedar renewal" />
+                <label for="followupDrive">Proposal title prefix</label>
+                <input id="followupDrive" maxlength="160" required placeholder="Cedar renewal" />
+                <button>Search for follow-up evidence</button>
+              </form>
+              <div id="followupChoices"></div>
+              <div id="followupOutput"></div>
+            </details>
             <section id="practicePanel" aria-labelledby="practiceHeading" hidden>
               <h2 id="practiceHeading">Cedar practice workspace</h2>
               <p>Fictional inbox, files and calendar. No account is connected here. Approved artifacts stay in the local practice database for up to 24 hours.</p>
@@ -266,7 +280,7 @@
                 sending a message are separate actions.
               </p>
               <button value="draft" class="secondary">Review draft</button>
-              <button value="send">Review send</button>
+              <button id="reviewSend" value="send">Review send</button>
             </form>
           </section>
           <section id="calendar" hidden>

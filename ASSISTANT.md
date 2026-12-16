@@ -258,3 +258,24 @@ provider credential or cancel an already-dispatched operation. Revoke tokens
 at their issuer; edit or remove endpoints in the administrator configuration,
 not by submitting a browser-selected URL. OAuth integration is not provided
 for these named servers. The public GitHub handoff remains independent.
+
+### Connected client follow-up in the assistant (local)
+
+Open **Prepare a connected client follow-up** below the composer. Verify or
+adjust the Gmail query and Drive title prefix, search, and choose the exact
+thread and proposal. Read the selected evidence and choose a search start for
+organizer availability. The assistant shows excerpts, sources and two time
+options, with editable starter text. It does not infer proposal terms or guest
+availability, save history automatically, or send evidence to a model.
+
+**Stage reply in Compose** carries the thread, proposal revision and both time
+options into a reviewable Gmail draft. A changed latest message, proposal
+revision, account or occupied slot blocks approval before writing. Reopen the
+selected sources and review the refreshed preview; saving does not send it.
+**Review meeting note append** targets an explicit tab, rechecks the latest
+message and proposal revision, and has its own approval. The note does not
+depend on the proposed times. This connected workflow uses the current local
+Google token configuration; dedicated OAuth onboarding and saved cross-app
+conversation recovery are not implemented. The included tests use fictional
+provider responses; no live inbox, document or calendar was accessed to run
+this workflow.

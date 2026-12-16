@@ -274,6 +274,9 @@ function refreshKeys() {
 }
 function resetCatalog(id) {
   if (id === "Google") {
+    clearThreadContext();
+    $("followupChoices").replaceChildren();
+    $("followupOutput").replaceChildren();
     lastRead.delete("free");
     lastRead.delete("mail");
     $("slots").replaceChildren();
@@ -527,7 +530,7 @@ async function post(data) {
   if (access?.local) {
     if (data.op === "repo" && keys.GitHub) data.key = key("GitHub");
     if (
-      (["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(data.op) ||
+      (["mail", "mailThread", "files", "fileRead", "followupSearch", "followupPrepare", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
           ["event", "send", "draft", "docNote", "sheetRow", "sheetUpdate"].includes(data.kind))) &&
       keys.Google
@@ -677,6 +680,9 @@ function calendarDisplay(iso) {
 function start() {
   const input = $("start").value;
   if (selectedCalendar && local(selectedCalendar.start) === input) return selectedCalendar.start;
+  return exactCalendarInput(input);
+}
+function exactCalendarInput(input) {
   const wall = Date.parse(input + ":00Z");
   if (!Number.isFinite(wall)) throw Error("Choose a valid date and time.");
   const candidates = new Set();
@@ -722,7 +728,8 @@ on("activity", () =>
     "GitHub · " + val("repository"),
   ),
 );
-function replyToThread(thread) {
+let connectedDraftSources = null;
+function replyToThread(thread, body = "", sources = null) {
   const latest = thread.messages.at(-1);
   if (!latest?.reply) return notice("This thread has no supported single reply address and subject on its latest message.");
   if ((val("body") || val("subject") || val("to")) && !confirm("Replace the current composer text with this thread’s reply context?")) return;
@@ -731,10 +738,14 @@ function replyToThread(thread) {
   $("subject").value = latest.reply.subject;
   $("to").readOnly = true;
   $("subject").readOnly = true;
-  $("body").value = "";
+  $("body").value = body;
+  connectedDraftSources = sources;
+  $("reviewSend").hidden = Boolean(sources);
   $("threadId").value = thread.id;
   $("inReplyTo").value = latest.id;
-  $("threadContext").textContent = `Replying in thread ${thread.id} to ${to}. Source message ${latest.id} will be checked again before saving or sending.`;
+  $("threadContext").textContent = sources
+    ? `Replying in thread ${thread.id}. The proposal revision and both organizer times will be checked before this draft is saved. Sending is separate in Gmail.`
+    : `Replying in thread ${thread.id} to ${to}. Source message ${latest.id} will be checked again before saving or sending.`;
   $("threadContext").hidden = false;
   $("clearThread").hidden = false;
   location.hash = "#compose";
@@ -793,6 +804,87 @@ async function searchMail(query, pageToken, account) {
   };
 }
 on("search", () => searchMail(val("query")));
+const followupButton = (box,label,handler) => {
+  const button=add(box,"button",label);
+  button.type="button";
+  button.onclick=handler;
+};
+$("followupPanel").addEventListener("toggle",()=>{
+  if(!$("followupPanel").open) return;
+  const inferred=/\b(?:about|for)\s+((?:the )?[\p{L}\p{N} -]{2,60}?)(?=,|;|\s+and\b|[.!?]|$)/iu.exec(val("prompt"))?.[1]?.replace(/^the /i,"");
+  if(inferred) for(const id of ["followupMail","followupDrive"]) if(!val(id)) $(id).value=inferred;
+});
+on("followupSearch",async()=>{
+  const out=await post({op:"followupSearch",query:val("followupMail"),prefix:val("followupDrive")});
+  return ()=>{
+    const choices=$("followupChoices");
+    choices.replaceChildren();
+    $("followupOutput").replaceChildren();
+    add(choices,"p",`Gmail: ${out.mail.account} · Drive: ${out.drive.account}`);
+    if(out.mail.partial || out.drive.partial) add(choices,"p","Only the first search pages are shown. Refine the queries if the correct sources are missing.");
+    if(!out.mail.threads.length || !out.drive.docs.length) {
+      add(choices,"p","No matching thread or Google Doc. Try different search terms.");
+      return;
+    }
+    function select(labelText,items,text,id) {
+      const label=add(choices,"label",labelText);
+      const menu=add(label,"select","");
+      menu.add(new Option("Choose a source…",""));
+      for(const item of items) menu.add(new Option(text(item),id(item)));
+      return menu;
+    }
+    const thread=select("Gmail thread",out.mail.threads,item=>`${item.subject || "(No subject)"} · ${item.threadId}`,item=>item.threadId);
+    const doc=select("Google proposal",out.drive.docs,item=>`${item.title || "(Untitled)"} · ${item.id}`,item=>item.id);
+    const label=add(choices,"label","Find times from (local)");
+    const startInput=add(label,"input","");
+    startInput.type="datetime-local";
+    const nextMonday=new Date();
+    nextMonday.setDate(nextMonday.getDate()+((8-nextMonday.getDay())%7||7));
+    nextMonday.setHours(9,0,0,0);
+    startInput.value=local(nextMonday);
+    followupButton(choices,"Read selected sources and availability",()=>run(async()=>{
+      if(!thread.value || !doc.value) throw Error("Choose the exact Gmail thread and Google Doc.");
+      const result=await post({op:"followupPrepare",threadId:thread.value,documentId:doc.value,
+        mailAccount:out.mail.account,driveAccount:out.drive.account,start:exactCalendarInput(startInput.value),zone});
+      return ()=>showFollowup(result);
+    }));
+  };
+});
+function showFollowup(result) {
+  const box=$("followupOutput");
+  box.replaceChildren();
+  add(box,"h3","Follow-up evidence and previews");
+  const {thread,document:doc,availability}=result;
+  add(box,"p",`Latest Gmail reply source: ${thread.source.subject} · ${thread.source.from} · ${thread.source.id}${thread.source.date ? " · "+when(thread.source.date) : ""}`);
+  add(box,"pre",thread.source.body || "No supported text was returned.");
+  add(box,"p",`Proposal: ${doc.title} · ${doc.id} · revision ${doc.revision}`);
+  link(box,"Open proposal in Google Docs",`https://docs.google.com/document/d/${doc.id}/edit`);
+  for(const tab of doc.tabs) {add(box,"h4",tab.title || "Document tab");add(box,"pre",tab.text);}
+  add(box,"p","Evidence is excerpted. Confirm the open questions against the original sources before approving a write.");
+  add(box,"p",`Organizer availability only (${availability.account}): ${availability.slots.map(calendarDisplay).join(" or ")}. No invitations or bookings.`);
+  const draft=add(add(box,"label","Follow-up draft preview"),"textarea","");
+  draft.value=result.draft;
+  draft.maxLength=6000;
+  draft.rows=5;
+  followupButton(box,"Stage reply in Compose",()=>replyToThread({id:thread.id,messages:[thread.source]},draft.value,
+    {documentId:doc.id,revision:doc.revision,driveAccount:doc.account,calendarAccount:availability.account,slots:availability.slots}));
+  const note=add(add(box,"label","Meeting note preview — review and complete before using"),"textarea","");
+  note.value=result.note;
+  note.rows=4;
+  note.maxLength=6000;
+  const eligible=doc.tabs.filter(tab=>tab.noteTarget);
+  if(eligible.length) {
+    const target=add(add(box,"label","Destination tab for the note"),"select","");
+    target.add(new Option("Choose a tab…",""));
+    for(const tab of eligible) target.add(new Option(tab.title || tab.id,tab.id));
+    target.addEventListener("change",dismiss);
+    followupButton(box,"Review meeting note append",()=>run(async()=>{
+      if(!target.value) throw Error("Choose the exact note destination tab.");
+      return review({kind:"docNote",id:doc.id,revision:doc.revision,account:doc.account,tabId:target.value,text:note.value,
+        mailEvidence:{thread:thread.id,message:thread.source.id,account:thread.account}});
+    }));
+  } else add(box,"p","Note append unavailable here: the proposal has no fully readable destination tab. You can still review or copy this text.");
+}
 async function searchDrive(query, pageToken, account) {
   const {files: result} = await post({op:"files",query,pageToken,account});
   return () => {
@@ -1295,10 +1387,13 @@ on("letter", (kind) => {
     data.threadId = val("threadId");
     data.inReplyTo = val("inReplyTo");
   }
+  if (connectedDraftSources) data.followup = connectedDraftSources;
   return review(data);
 });
 function clearThreadContext() {
   dismiss();
+  connectedDraftSources = null;
+  $("reviewSend").hidden = false;
   $("to").readOnly = false;
   $("subject").readOnly = false;
   $("threadId").value = "";
@@ -1512,6 +1607,7 @@ function render(out, append = false) {
   $("mcpDisconnect").hidden = !activeMcp()?.enabled;
   if (page === "memory") void loadMemory().catch(error => memoryStatus(error.message));
   if (page === "skills") void loadSkills().catch(error => skillStatus(error.message));
+  $("followupPanel").hidden = !out.local || out.practice;
   $("practicePanel").hidden = !out.practice;
   $("startPractice").hidden = !out.practice;
   $("workspaceMode").textContent = out.practice ? "FICTIONAL PRACTICE · NO LIVE PROVIDERS" : "PRIVATE WORKSPACE";

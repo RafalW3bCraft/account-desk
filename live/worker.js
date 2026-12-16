@@ -285,6 +285,18 @@ const assistantProfiles = [
   },
 ];
 const keyOf = (d) => field(d.key, 3000);
+function planFollowupSources(input,kind,threadId) {
+  check(kind==="draft" && threadId && input && typeof input==="object" && !Array.isArray(input),
+    "A connected follow-up can only create a reviewed threaded draft. Sending is a separate action in Gmail.");
+  const documentId=field(input.documentId,160), revision=field(input.revision,512);
+  const driveAccount=field(input.driveAccount,254), calendarAccount=field(input.calendarAccount,254);
+  check(/^[a-zA-Z0-9_-]+$/.test(documentId) && /^[\x21-\x7e]+$/.test(revision),"Reopen the reviewed proposal before saving this draft.");
+  const now=Date.now();
+  const slots=Array.isArray(input.slots)?input.slots:[];
+  check(slots.length===2 && slots.every(slot=>typeof slot==="string" && /^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(slot) && Date.parse(slot)>now && Date.parse(slot)<now+366*86400000) && Date.parse(slots[1])-Date.parse(slots[0])>=half,
+    "Recheck two distinct future slots before reviewing the draft.");
+  return {documentId,revision,driveAccount,calendarAccount,slots};
+}
 function plan(d, config) {
   const kind = d.kind;
   if (kind === "slack" || kind === "notion") {
@@ -316,6 +328,7 @@ function plan(d, config) {
       subject: field(d.subject, 180),
       body: field(d.body, 6000, true),
       ...(threadId ? { threadId, inReplyTo } : {}),
+      ...(d.followup ? {followup:planFollowupSources(d.followup,kind,threadId)} : {}),
     };
   }
   if (kind === "event") {
@@ -344,7 +357,13 @@ function plan(d, config) {
     check(/^[\x21-\x7e]{1,512}$/.test(revision), "Read the document again before preparing a note.");
     const tabId = field(d.tabId,160);
     check(/^[a-zA-Z0-9_-]{1,160}$/.test(tabId), "Select a valid document tab.");
-    return { kind, id, revision, tabId, account:field(d.account,254), text: field(d.text, 6000, true) };
+    let mailEvidence;
+    if (d.mailEvidence) {
+      const thread=field(d.mailEvidence.thread,128), message=field(d.mailEvidence.message,128);
+      check(/^[a-zA-Z0-9_-]+$/.test(thread) && /^[a-zA-Z0-9_-]+$/.test(message),"Select valid note source evidence.");
+      mailEvidence={thread,message,account:field(d.mailEvidence.account,254)};
+    }
+    return { kind, id, revision, tabId, account:field(d.account,254), text: field(d.text, 6000, true), ...(mailEvidence?{mailEvidence}:{}) };
   }
   if (kind === "sheetUpdate") {
     const id=field(d.id,160), range=field(d.range,180), account=field(d.account,254);
@@ -719,7 +738,7 @@ async function handle(env, ctx, owner, d) {
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
-      ["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(d.op) ||
+      ["mail", "mailThread", "files", "fileRead", "followupSearch", "followupPrepare", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
         ["event", "send", "draft", "docNote", "sheetRow", "sheetUpdate"].includes(d.kind));
     if (git || google) {
@@ -944,6 +963,50 @@ async function handle(env, ctx, owner, d) {
   if (d.op === "identity") {
     const account = await googleIdentity(ctx, d.service);
     return json({ result: account });
+  }
+  if (d.op === "followupSearch" || d.op === "followupPrepare") {
+    check(env.DESK_LOCAL === true, "Connected cross-app follow-up is available only in the local workspace.");
+    if (d.op === "followupSearch") {
+      const query = field(d.query, 300), prefix = field(d.prefix, 160);
+      const [mail, drive] = await Promise.all([
+        invoke(ctx, "mail", "search_emails", {query}),
+        invoke(ctx, "mail", "drive_search", {query:prefix}),
+      ]);
+      check(mail.account && drive.account && Array.isArray(mail.emails) && Array.isArray(drive.files), "Unable to verify inbox and Drive results. Check both connections.");
+      return json({mail:{account:mail.account,threads:mail.emails,partial:Boolean(mail.nextPageToken)},
+        drive:{account:drive.account,docs:drive.files.filter(item=>item.kind==="doc"),partial:Boolean(drive.nextPageToken || drive.incomplete)}});
+    }
+    const threadId=field(d.threadId,128), documentId=field(d.documentId,160);
+    check(/^[a-zA-Z0-9_-]+$/.test(threadId) && /^[a-zA-Z0-9_-]+$/.test(documentId),"Choose a Gmail thread and Google Doc from the search.");
+    const mailAccount=field(d.mailAccount,254), driveAccount=field(d.driveAccount,254);
+    const zone=field(d.zone,80), start=field(d.start,40);
+    const first=Date.parse(start);
+    check(/^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(start) && first>=now && first<now+365*86400000,
+      "Select a future calendar search minute.");
+    let formatter,end;
+    try {formatter=calendarFormatter(zone);end=calendarWeekEnd(formatter,first);}
+    catch {throw new AssistantError("Select a valid scheduling start and time zone.");}
+    const [thread,document,availability]=await Promise.all([
+      invoke(ctx,"mail","get_thread",{id:threadId,account:mailAccount}),
+      invoke(ctx,"mail","docs_read",{id:documentId,account:driveAccount}),
+      (async()=>{const account=await googleIdentity(ctx,"cal");return {account,busy:await free(ctx,first,end,account)};})(),
+    ]);
+    const source=thread.messages?.at(-1);
+    check(thread.id===threadId && thread.account===mailAccount && source?.reply,
+      "The latest thread message cannot be used for a verified reply. Select a different thread or reply directly in Gmail.");
+    check(document.id===documentId && document.account===driveAccount && document.revision && Array.isArray(document.tabs),
+      "A revision from the selected proposal is required. Read it in Drive first.");
+    const slots=calendarSlots({formatter,first,end,busy:availability.busy,limit:2});
+    check(slots.length===2,"Fewer than two free organizer slots were found. Choose another week.");
+    const display=new Intl.DateTimeFormat("en-US",{timeZone:zone,weekday:"long",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"shortOffset"});
+    const options=slots.map(slot=>display.format(new Date(slot)));
+    return json({
+      thread:{id:thread.id,account:thread.account,incomplete:thread.incomplete,source:{id:source.id,subject:source.subject,from:source.from,date:source.date,body:source.body?.slice(0,2500),reply:source.reply}},
+      document:{id:document.id,title:document.title,account:document.account,revision:document.revision,omitted:document.omitted,tabs:document.tabs.slice(0,5).map(tab=>({title:tab.title,id:tab.tabId,text:tab.text.slice(0,1900),noteTarget:!document.omitted && Boolean(tab.tabId) && tab.text.endsWith("\n")}))},
+      availability:{account:availability.account,slots,zone},
+      draft:`Hello,\n\nCould we set aside 30 minutes to discuss the proposal and any open questions? I can offer ${options[0]} or ${options[1]}. Please let me know whether either works for you.\n\nThanks`,
+      note:`Meeting preparation\n- Review the latest message and current proposal.\n- Confirm the open questions and desired outcome with the client.\n- Confirm the attendee’s preferred time before booking.`,
+    });
   }
   if (d.op === "files" || d.op === "fileRead") {
     check(env.DESK_LOCAL === true, "Drive file reads are currently available in the local workspace only.");
@@ -1290,6 +1353,12 @@ async function handle(env, ctx, owner, d) {
     );
     check(!current.omitted && current.tabs?.some(tab=>tab.tabId===p.tabId && tab.text?.endsWith("\n")),
       "The selected tab cannot be verified safely. Choose a fully readable document tab.");
+    if (p.mailEvidence) {
+      const evidence=p.mailEvidence;
+      const thread=await invoke(ctx,"mail","get_thread",{id:evidence.thread,account:evidence.account});
+      check(thread.id===evidence.thread && thread.account===evidence.account && thread.messages?.at(-1)?.id===evidence.message,
+        "The latest message changed. Read the follow-up evidence and review a new note.");
+    }
   }
   let sheetSnapshot;
   if (p.kind === "sheetUpdate") {
@@ -1300,6 +1369,21 @@ async function handle(env, ctx, owner, d) {
       "Enter one literal string for each cell of an explicit, single-row sheet range.");
     check(!snapshot.before.some(([type])=>type==="formula"),"Overwriting formulas is unavailable. Choose literal cells.");
     sheetSnapshot={id:snapshot.id,range:snapshot.range,sheetId:snapshot.sheetId,before:snapshot.before};
+  }
+  if (p.followup) {
+    const f=p.followup;
+    const [document,cal]=await Promise.all([
+      invoke(ctx,"mail","docs_read",{id:f.documentId,account:f.driveAccount}),
+      googleIdentity(ctx,"cal"),
+    ]);
+    check(document.id===f.documentId && document.account===f.driveAccount && document.revision===f.revision,
+      "The proposal changed. Reopen the evidence, revise the draft, and review it again.");
+    check(cal===f.calendarAccount,"The calendar account changed. Check the options again.");
+    const windows=await Promise.all(f.slots.map(async slot=>{
+      const from=Date.parse(slot), to=from+half;
+      return calendarConflict(await free(ctx,from,to,cal),from,to);
+    }));
+    check(!windows.some(Boolean),"A proposed meeting slot is now occupied. Recheck availability before reviewing the draft.");
   }
   const schemaRevision = p.kind === "tool"
     ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
