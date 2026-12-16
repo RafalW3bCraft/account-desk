@@ -37,7 +37,7 @@ test('full thread reads multipart text and Unicode, with inert HTML fallback and
   const {urls,call}=callFixture();
   const result=await readGmail(call,'get_thread',{id:'t1',account:'owner@example.test'});
   assert.equal(result.messages[0].body,'Résumé — Cedar');
-  assert.deepEqual(result.messages[0].attachments,[{filename:'proposal.pdf',size:4234,mimeType:'application/pdf'}]);
+  assert.deepEqual(result.messages[0].attachments,[{filename:'proposal.pdf',size:4234,mimeType:'application/pdf',attachmentId:'x',messageId:'a1'}]);
   assert.equal(result.messages[1].body,'Hello & bye');
   assert.equal(urls.length,2);
   assert.equal(new URL(urls[1]).searchParams.get('format'),'full');
