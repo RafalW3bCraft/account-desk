@@ -60,7 +60,7 @@ try {
       env: {
         PATH: process.env.PATH, PORT: String(port), DESK_BROWSER_FIXTURE: statePath,
         DESK_GOOGLE_TOKEN: "fictional-local-test-token", DESK_GOOGLE_CLIENT_ID: "client-123.apps.googleusercontent.com",
-        DESK_BROWSER_TEST_ORIGINS: pageBase,
+        DESK_BROWSER_TEST_ORIGINS: pageBase, DESK_BROWSER_ENGINE: engine,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

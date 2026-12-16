@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { codelabAPI } from "../live/codelab.mjs";
+import { codelabAPI, codelabSandboxAvailable } from "../live/codelab.mjs";
+const sandboxReady = codelabSandboxAvailable();
+const sandboxSkip = !sandboxReady && "bubblewrap user namespaces are unavailable in this environment";
 
 async function withTempDir(t) {
   const dir = await mkdtemp(join(tmpdir(), "desk-codelab-"));
@@ -14,7 +16,7 @@ async function withTempDir(t) {
 }
 const newSession = () => crypto.randomUUID();
 
-test("Code lab runs JavaScript and Python with stdin and file creation", async (t) => {
+test("Code lab runs JavaScript and Python with stdin and file creation", { skip: sandboxSkip }, async (t) => {
   await withTempDir(t);
   const js = newSession();
   const out = await codelabAPI({ op: "codelab:run", sessionId: js, language: "javascript", code: 'const fs=require("fs"); const input=fs.readFileSync(0,"utf8").trim(); console.log("hello "+input); fs.writeFileSync("result.txt","done");', stdin: "cedar" });
@@ -33,7 +35,7 @@ test("Code lab runs JavaScript and Python with stdin and file creation", async (
   assert.equal((await codelabAPI({ op: "codelab:file", sessionId: js, name: "result.txt" })).status, 404);
 });
 
-test("Code lab blocks secrets, network, loops and excessive output", async (t) => {
+test("Code lab blocks secrets, network, loops and excessive output", { skip: sandboxSkip }, async (t) => {
   await withTempDir(t);
   process.env.DESK_FAKE_SECRET = "do-not-leak";
   t.after(() => { delete process.env.DESK_FAKE_SECRET; });
@@ -57,7 +59,7 @@ test("Code lab blocks secrets, network, loops and excessive output", async (t) =
   assert.ok(syntaxOut.diagnostics.length > 0);
 });
 
-test("Code lab isolates sessions, validates files and previews diffs", async (t) => {
+test("Code lab isolates sessions, validates files and previews diffs", { skip: sandboxSkip }, async (t) => {
   await withTempDir(t);
   const a = newSession(), b = newSession();
   const first = await codelabAPI({ op: "codelab:run", sessionId: a, language: "javascript", code: 'require("fs").writeFileSync("only-a.txt","a")' });
@@ -72,7 +74,7 @@ test("Code lab isolates sessions, validates files and previews diffs", async (t)
   assert.ok(preview.diff.lines.some((line) => line.startsWith("+")));
 });
 
-test("Code lab prunes excessive session file output", async (t) => {
+test("Code lab prunes excessive session file output", { skip: sandboxSkip }, async (t) => {
   await withTempDir(t);
   const id = newSession();
   const out = await codelabAPI({ op: "codelab:run", sessionId: id, language: "javascript", code: 'const fs=require("fs"); for(let i=0;i<130;i++) fs.writeFileSync("f"+i+".txt","x");' });

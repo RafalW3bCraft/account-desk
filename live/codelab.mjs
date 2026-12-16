@@ -26,7 +26,7 @@ const fileNameOk = (value) => typeof value === "string" && /^[A-Za-z0-9][A-Za-z0
 const textOk = (value, max, min = 0) => typeof value === "string" && value.length >= min && value.length <= max && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
 const fail = (error, status = 422) => ({ status, error });
 
-function sandboxAvailable() {
+export function codelabSandboxAvailable() {
   if (!existsSync("/usr/bin/bwrap")) return false;
   try {
     execFileSync("/usr/bin/bwrap", ["--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64", "--ro-bind", "/bin", "/bin", "--dev", "/dev", "--unshare-all", "--die-with-parent", "--", "/bin/true"], { timeout: 3000, stdio: "ignore" });
@@ -141,7 +141,7 @@ export async function codelabAPI(data, now = Date.now()) {
     return fail("Invalid Code lab operation or fields.");
   if (op === "list") {
     const sessions = existsSync(root) ? readdirSync(root).filter(sessionIdOk).map((id) => ({ id, ...(readSession(id) || {}) })).map(({ id, language, runs, created }) => ({ id, language, runs: runs || 0, created })) : [];
-    return { sessions, sandbox: sandboxAvailable() };
+    return { sessions, sandbox: codelabSandboxAvailable() };
   }
   if (!sessionIdOk(data.sessionId)) return fail("Choose a valid Code lab session.");
   const id = data.sessionId;
@@ -173,7 +173,7 @@ export async function codelabAPI(data, now = Date.now()) {
   const previous = readSession(id);
   const diff = previous?.lastCode !== undefined ? lineDiff(previous.lastCode, data.code) : null;
   if (op === "preview") return { diff };
-  if (!sandboxAvailable()) return fail("The isolated Code lab sandbox (bubblewrap) is unavailable on this host. No code was executed.", 503);
+  if (!codelabSandboxAvailable()) return fail("The isolated Code lab sandbox (bubblewrap) is unavailable on this host. No code was executed.", 503);
   if (data.stdin !== undefined && !textOk(data.stdin, maxStdin)) return fail("Standard input must be up to 4,000 characters.");
   if (data.timeoutMs !== undefined && (!Number.isSafeInteger(data.timeoutMs) || data.timeoutMs < 500 || data.timeoutMs > maxTimeout))
     return fail("Choose a timeout between 500 and 8,000 ms.");
