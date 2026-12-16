@@ -225,3 +225,16 @@ verification. Do not reopen a newer database in an older release; startup
 rejects unknown migration versions. The migration tests use only synthetic
 records and disposable files; they cover transaction rollback, interrupted
 writes, two concurrent migrators and restoration from a SQLite snapshot.
+
+### Reviewed literal cell and row replacement (local)
+
+Read an explicit single-row range (for one cell use, for example,
+`Sheet1!A4:A4`). Enter a JSON array containing one non-empty string per cell.
+Review the exact current values, replacement strings, account, spreadsheet and
+numeric tab ID. An edit to the selected cells before approval invalidates the
+review. Formula cells cannot be overwritten by this action. Replacement strings
+are always literal, even when they start with `=`. The provider read-back must
+match the exact written cells. Sheets does not offer a conditional write in
+this path; an external editor can still change cells between the final read and
+write. Do not use it on a concurrently edited range. Live writes were not
+performed in this workspace.

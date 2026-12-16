@@ -345,6 +345,14 @@ function plan(d, config) {
     check(/^[a-zA-Z0-9_-]{1,160}$/.test(tabId), "Select a valid document tab.");
     return { kind, id, revision, tabId, account:field(d.account,254), text: field(d.text, 6000, true) };
   }
+  if (kind === "sheetUpdate") {
+    const id=field(d.id,160), range=field(d.range,180), account=field(d.account,254);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(id),"Select a valid Google Sheet.");
+    check(Array.isArray(d.row) && d.row.length>=1 && d.row.length<=20 && d.row.every(value=>
+      typeof value==="string" && value.length>0 && value.length<=1500 && !/[\x00-\x1f]/.test(value)),
+      "Use a JSON array of 1–20 non-empty plain-text strings.");
+    return {kind,id,range,account,row:d.row};
+  }
   if (kind === "sheetRow") {
     const id = field(d.id, 160);
     check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Sheet.");
@@ -512,7 +520,7 @@ async function googleIdentity(ctx, service) {
   }
   throw new AssistantError(missing);
 }
-async function dispatch(p, d, ctx, identity, schemaRevision) {
+async function dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot) {
   if (p.kind === "slack" || p.kind === "notion")
     return team(p, keyOf(d), false);
   if (p.kind === "tool") {
@@ -537,6 +545,11 @@ async function dispatch(p, d, ctx, identity, schemaRevision) {
       text: p.text,
     });
     return { id: out.revision || out.id, result: out.result || "Document updated." };
+  }
+  if (p.kind === "sheetUpdate") {
+    const out=await invoke(ctx,"mail","sheets_update",{...sheetSnapshot,row:p.row});
+    check(out.range===p.range,"The Sheets result did not match the reviewed range.");
+    return {id:out.range,result:out.result};
   }
   if (p.kind === "sheetRow") {
     const out = await invoke(ctx, "mail", "sheets_append", {
@@ -700,7 +713,7 @@ async function handle(env, ctx, owner, d) {
     const google =
       ["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
-        ["event", "send", "draft", "docNote", "sheetRow"].includes(d.kind));
+        ["event", "send", "draft", "docNote", "sheetRow", "sheetUpdate"].includes(d.kind));
     if (git || google) {
       const credential = keyOf(d);
       check(!/\s/.test(credential), "Enter the access token only.");
@@ -1193,7 +1206,7 @@ async function handle(env, ctx, owner, d) {
   const p = plan(d, config);
   if (p.threadId)
     check(env.DESK_LOCAL === true, "Threaded replies require the local Gmail connector.");
-  if (p.kind === "docNote" || p.kind === "sheetRow")
+  if (["docNote", "sheetRow", "sheetUpdate"].includes(p.kind))
     check(env.DESK_LOCAL === true, "Google Workspace writes are currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
   if (d.key)
@@ -1215,7 +1228,7 @@ async function handle(env, ctx, owner, d) {
   const service =
     p.kind === "event"
       ? "cal"
-      : p.kind === "docNote" || p.kind === "sheetRow"
+      : ["docNote", "sheetRow", "sheetUpdate"].includes(p.kind)
         ? "drive"
         : ["send", "draft"].includes(p.kind)
           ? "mail"
@@ -1272,11 +1285,21 @@ async function handle(env, ctx, owner, d) {
     check(!current.omitted && current.tabs?.some(tab=>tab.tabId===p.tabId && tab.text?.endsWith("\n")),
       "The selected tab cannot be verified safely. Choose a fully readable document tab.");
   }
+  let sheetSnapshot;
+  if (p.kind === "sheetUpdate") {
+    check(identity===p.account,"The Drive account changed. Read the sheet again.");
+    const snapshot=await invoke(ctx,"mail","sheets_snapshot",{id:p.id,range:p.range});
+    check(snapshot?.id===p.id && snapshot.range===p.range && Number.isSafeInteger(snapshot.sheetId) &&
+      snapshot.width===p.row.length && Array.isArray(snapshot.before) && snapshot.before.length===p.row.length,
+      "Enter one literal string for each cell of an explicit, single-row sheet range.");
+    check(!snapshot.before.some(([type])=>type==="formula"),"Overwriting formulas is unavailable. Choose literal cells.");
+    sheetSnapshot={id:snapshot.id,range:snapshot.range,sheetId:snapshot.sheetId,before:snapshot.before};
+  }
   const schemaRevision = p.kind === "tool"
     ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
     : null;
   const bound = await hash(
-    JSON.stringify(service ? [p, key, identity] : schemaRevision ? [p,key,schemaRevision] : [p, key]),
+    JSON.stringify(service ? (sheetSnapshot ? [p,key,identity,sheetSnapshot] : [p, key, identity]) : schemaRevision ? [p,key,schemaRevision] : [p, key]),
   );
   if (d.op === "review") {
     const nonce = crypto.randomUUID();
@@ -1302,12 +1325,12 @@ async function handle(env, ctx, owner, d) {
     const review = service
       ? { [service === "mail" ? "sender" : service === "drive" ? "Drive account" : "calendar account"]: identity, ...p }
       : p;
-    return json({ review: schemaRevision ? { ...review, "schema revision":schemaRevision } : review, nonce });
+    return json({ review: sheetSnapshot ? {...review, "existing cell values":sheetSnapshot.before, "tab ID":sheetSnapshot.sheetId} : schemaRevision ? { ...review, "schema revision":schemaRevision } : review, nonce });
   }
   if (service)
     check(
       bound === expected,
-      "The account or credential changed. Review the action again.",
+      sheetSnapshot ? "The reviewed cells, account or credential changed. Review the current row again." : "The account or credential changed. Review the action again.",
     );
   if (schemaRevision)
     check(bound === expected, "The MCP tool schema, credentials, or review changed. Discover tools and review again.");
@@ -1351,7 +1374,7 @@ async function handle(env, ctx, owner, d) {
       : "Approval changed, expired or was already used. Refresh receipts.",
   );
   try {
-    const out = await dispatch(p, d, ctx, identity, schemaRevision);
+    const out = await dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot);
     check(out.ack || out.id, "Provider receipt missing.");
     const saved = await query(
       "UPDATE live_receipts SET state='confirmed',receipt=?,updated=? WHERE owner=? AND fingerprint=? AND state='dispatching'",

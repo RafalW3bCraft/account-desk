@@ -26,6 +26,7 @@ const kinds = {
   tool: "Call MCP tool",
   docNote: "Append note to Google Doc",
   sheetRow: "Append row to Google Sheet",
+  sheetUpdate: "Replace reviewed Sheet cells",
 };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const when = (iso) =>
@@ -523,7 +524,7 @@ async function post(data) {
     if (
       (["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
-          ["event", "send", "draft", "docNote", "sheetRow"].includes(data.kind))) &&
+          ["event", "send", "draft", "docNote", "sheetRow", "sheetUpdate"].includes(data.kind))) &&
       keys.Google
     )
       data.key = key("Google");
@@ -856,6 +857,20 @@ async function searchDrive(query, pageToken, account) {
             const rowReview=add(preview,"button","Review row append");
             rowReview.type="button";
             rowReview.onclick=()=>run(()=>review({kind:"sheetRow",id:file.id,range:file.range,row:rowInput.value.split(",").map(value=>value.trim())}));
+            const replaceLabel=add(preview,"label","Replace this row’s existing cells (JSON array of text values)");
+            const replacement=add(replaceLabel,"textarea","");
+            replacement.rows=3;
+            replacement.maxLength=16000;
+            replacement.placeholder='["Cedar", "Confirmed"]';
+            add(preview,"p","Select a single explicit row or cell. Formulas cannot be overwritten. Edits made by others during dispatch can still race with this write.");
+            const replace=add(preview,"button","Review literal cell update");
+            replace.type="button";
+            replace.onclick=()=>run(()=>{
+              let row;
+              try { row=JSON.parse(replacement.value); }
+              catch { throw Error("Enter a valid JSON array of quoted text values."); }
+              return review({kind:"sheetUpdate",id:file.id,range:file.range,account:file.account,row});
+            });
           }
           heading.focus();
           heading.scrollIntoView({block:"nearest"});

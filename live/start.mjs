@@ -2,6 +2,7 @@ import "./build.mjs";
 import { applyMigrations } from "./database.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage, writeGmailReply } from "./gmail-reply.mjs";
+import { readSheetSnapshot, updateSheetRow } from "./sheets-update.mjs";
 import { appendDoc, appendSheetRow } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
@@ -83,6 +84,8 @@ async function execute(method, a, token) {
   if (method === "sheets_append") {
     return appendSheetRow(call, { id: a.id, range: a.range, row: a.row }, token);
   }
+  if (method === "sheets_snapshot") return readSheetSnapshot(call,token,a);
+  if (method === "sheets_update") return updateSheetRow(call,token,a);
   if (method === "list_calendars") {
     // Only the primary identity is needed by the private approval flow.
     const entry = await call(
