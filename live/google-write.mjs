@@ -136,3 +136,24 @@ export async function deleteCalendarEvent(call, args, token) {
   if (!absent) throw Error('The cancellation could not be confirmed. Check Calendar before retrying.');
   return { id: args.eventId, result: 'Event cancelled and confirmed absent.' };
 }
+
+const driveShareApi = 'https://www.googleapis.com/drive/v3/files';
+export async function readDriveMeta(call, args, token) {
+  if (!docId(args.id)) throw Error('Select a valid Drive file.');
+  const meta = await call(`${driveShareApi}/${args.id}?fields=id,name,mimeType`, token);
+  if (meta?.id !== args.id) throw Error('Drive file unavailable. Search again.');
+  return { id: meta.id, name: String(meta.name || '').slice(0, 260), mimeType: String(meta.mimeType || '').slice(0, 160) };
+}
+export async function shareDriveFile(call, args, token) {
+  if (!docId(args.fileId)) throw Error('Select a valid Drive file.');
+  if (typeof args.email !== 'string' || !/^[a-z0-9_.+%-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(args.email) || args.email.length > 254)
+    throw Error('Enter one recipient email address.');
+  if (!['reader', 'commenter', 'writer'].includes(args.role)) throw Error('Choose reader, commenter or writer access.');
+  const created = await call(`${driveShareApi}/${args.fileId}/permissions?sendNotificationEmail=false&fields=id,emailAddress,role,type`, token, { type: 'user', role: args.role, emailAddress: args.email });
+  if (!docId(created?.id) || created.emailAddress !== args.email || created.role !== args.role || created.type !== 'user')
+    throw Error('Drive did not confirm the sharing permission.');
+  const verified = await call(`${driveShareApi}/${args.fileId}/permissions/${created.id}?fields=id,emailAddress,role,type`, token);
+  if (verified?.id !== created.id || verified.emailAddress !== args.email || verified.role !== args.role)
+    throw Error('The sharing permission could not be verified. Check Drive before retrying.');
+  return { id: created.id, result: 'Sharing permission added and verified. No email invitation was sent.' };
+}

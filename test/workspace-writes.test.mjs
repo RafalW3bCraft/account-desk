@@ -115,3 +115,29 @@ test("calendar event update and cancel only touch events created through Account
   assert.equal(calls.filter((m) => m === "update_event").length, 1);
   assert.equal(calls.filter((m) => m === "delete_event").length, 1);
 });
+
+test("Drive sharing is reviewed, rechecks the file and verifies the permission", async (t) => {
+  let fileExists = true;
+  const calls = [];
+  const { call } = await liveWorker(t, {
+    async invoke(_id, method, args) {
+      calls.push(method);
+      if (method === "drive_identity") return ok({ email: account });
+      if (method === "drive_meta") return fileExists ? ok({ id: args.id, name: "Proposal", mimeType: "application/vnd.google-apps.document" }) : ok({});
+      if (method === "drive_share") return ok({ id: "perm_1", result: "Sharing permission added and verified. No email invitation was sent." });
+      throw Error("Unexpected " + method);
+    },
+  });
+  const action = { kind: "driveShare", fileId: "file_1", email: "client@example.test", role: "reader" };
+  const review = await (await call({ op: "review", ...action })).json();
+  fileExists = false;
+  const stale = await call({ op: "approve", ...action, nonce: review.nonce, approved: true });
+  assert.equal(stale.status, 422);
+  assert.equal(calls.filter((m) => m === "drive_share").length, 0);
+  fileExists = true;
+  const fresh = await (await call({ op: "review", ...action })).json();
+  const done = await call({ op: "approve", ...action, nonce: fresh.nonce, approved: true });
+  assert.equal(done.status, 200);
+  assert.match((await done.json()).result, /No email invitation/);
+  assert.equal(calls.filter((m) => m === "drive_share").length, 1);
+});

@@ -217,12 +217,42 @@ async function loadTask(db, owner, id, now) {
   return { ...row, plan: JSON.parse(row.plan), state: JSON.parse(row.state), steps, evidence, artifacts };
 }
 
+// Source bodies and page contents are not retained automatically. Tasks keep
+// identifiers, titles, revisions, short citation excerpts and reviewed
+// artifacts until the task expires (7 days) or the owner deletes it.
+function compactTask(task) {
+  const state = JSON.parse(JSON.stringify(task.state || {}));
+  if (state.inputs?.threadDetail?.latest) state.inputs.threadDetail.latest.body = "";
+  if (Array.isArray(state.inputs?.docDetail?.tabs))
+    state.inputs.docDetail.tabs = state.inputs.docDetail.tabs.map((tab) => ({ title: tab.title, tabId: tab.tabId, noteTarget: Boolean(tab.noteTarget) }));
+  const steps = task.steps.map((step) => {
+    const output = JSON.parse(JSON.stringify(step.output || {}));
+    if (output.mailPage) output.mailPage = { account: output.mailPage.account, emails: (output.mailPage.emails || []).map((email) => ({ threadId: email.threadId, subject: email.subject })) };
+    if (output.thread) output.thread = { id: output.thread.id, account: output.thread.account, messages: (output.thread.messages || []).map((message) => ({ id: message.id, subject: message.subject, reply: message.reply || null })) };
+    if (output.file) output.file = { id: output.file.id, title: output.file.title, account: output.file.account, revision: output.file.revision, omitted: Boolean(output.file.omitted), tabs: (output.file.tabs || []).map((tab) => ({ title: tab.title, tabId: tab.tabId, noteTarget: Boolean(tab.noteTarget) })) };
+    if (output.files?.files) output.files = { account: output.files.account, files: (output.files.files || []).map((file) => ({ id: file.id, kind: file.kind, title: file.title })) };
+    if (step.tool === "browser.inspect") {
+      const opened = output.session || output;
+      output.title = opened.title; output.url = opened.url;
+      delete output.text; delete output.links; delete output.buttons; delete output.fields; delete output.history; delete output.session;
+    }
+    if (step.tool === "codelab.run") {
+      output.stdout = String(output.stdout || "").slice(0, 2000);
+      output.stderr = String(output.stderr || "").slice(0, 1000);
+      output.files = (output.files || []).map((file) => ({ name: file.name, size: file.size }));
+    }
+    if (output.values) delete output.values;
+    return { ...step, output };
+  });
+  return { state, steps };
+}
 async function persist(db, owner, task, now) {
+  const stored = compactTask(task);
   const res = await q(db, "UPDATE agent_tasks SET status=?,plan=?,state=?,updated=? WHERE owner=? AND id=? AND updated=?",
-    task.status, JSON.stringify(task.plan), JSON.stringify(task.state), now, owner, task.id, task.updated).run();
+    task.status, JSON.stringify(task.plan), JSON.stringify(stored.state), now, owner, task.id, task.updated).run();
   if (!res.meta.changes) return false;
   task.updated = now;
-  for (const step of task.steps)
+  for (const step of stored.steps)
     await q(db, "UPDATE agent_steps SET status=?,input=?,output=?,error=?,attempts=?,started=?,finished=? WHERE owner=? AND task_id=? AND id=?",
       step.status, JSON.stringify(step.input || {}), JSON.stringify(step.output || {}), step.error || null, step.attempts || 0,
       step.started || null, step.finished || null, owner, task.id, step.id).run();
@@ -390,24 +420,25 @@ async function applyReadResult(db, owner, task, step, output, now) {
   if (tool === "gmail.search") {
     const page = output.mailPage;
     if (!page) {
-      task.state.blockedReason = "Opening a Gmail thread for a verified reply is available in the local workspace only. Connect a local Google token to continue.";
+      task.state.blockedReason = task.state.blockedReason ? task.state.blockedReason + " " : "";
+      task.state.blockedReason += "Opening a Gmail thread for a verified reply is available in the local workspace only. Connect a local Google token to continue.";
       return;
     }
     const threads = (page.emails || []).map((email) => ({ id: email.threadId, subject: email.subject || "(No subject)", snippet: email.snippet || "", account: page.account }));
     for (const thread of threads)
       await addEvidence(db, owner, task, step.id, { source_type: "gmail", source_id: thread.id, account: thread.account, title: thread.subject, url: "https://mail.google.com/", excerpt: thread.snippet, revision: thread.id }, now);
-    if (!threads.length) { task.state.blockedReason = `No matching Gmail thread for "${inputs.topic || step.input.query}". Try a different search phrase.`; return; }
+    if (!threads.length) { task.state.blockedReason = (task.state.blockedReason ? task.state.blockedReason + " " : "") + `No matching Gmail thread for "${inputs.topic || step.input.query}". Try a different search phrase.`; return; }
     if (threads.length === 1) { inputs.thread = { id: threads[0].id, account: threads[0].account, subject: threads[0].subject }; return; }
     queueSelect(task, { stepId: nextDependent(task, step.id), field: "thread", question: "Which Gmail thread should I use?", options: threads.map((thread) => ({ value: thread.id, label: thread.subject, account: thread.account })) });
     return;
   }
   if (tool === "drive.search") {
     const files = output.files;
-    if (!files) { task.state.blockedReason = "Drive search is available in the local workspace only."; return; }
+    if (!files) { task.state.blockedReason = (task.state.blockedReason ? task.state.blockedReason + " " : "") + "Drive search is available in the local workspace only."; return; }
     const docs = (files.files || []).filter((file) => file.kind === "doc").map((file) => ({ id: file.id, account: files.account, title: file.title || "(Untitled)" }));
     for (const doc of docs)
       await addEvidence(db, owner, task, step.id, { source_type: "drive", source_id: doc.id, account: doc.account, title: doc.title, url: `https://docs.google.com/document/d/${doc.id}/edit`, revision: "", excerpt: "Google Docs proposal" }, now);
-    if (!docs.length) { task.state.blockedReason = `No matching Google Doc for "${inputs.topic || step.input.query}". Try a different title prefix.`; return; }
+    if (!docs.length) { task.state.blockedReason = (task.state.blockedReason ? task.state.blockedReason + " " : "") + `No matching Google Doc for "${inputs.topic || step.input.query}". Try a different title prefix.`; return; }
     if (docs.length === 1) { inputs.doc = docs[0]; return; }
     queueSelect(task, { stepId: nextDependent(task, step.id), field: "doc", question: "Which Google Doc is the current proposal?", options: docs.map((doc) => ({ value: doc.id, label: doc.title, account: doc.account })) });
     return;
@@ -456,7 +487,7 @@ async function applyReadResult(db, owner, task, step, output, now) {
     return;
   }
   if (tool === "browser.inspect") {
-    await addEvidence(db, owner, task, step.id, { source_type: "browser", source_id: output.url || inputs.url, title: output.title || "Web page", url: output.url || inputs.url, revision: "", excerpt: String(output.text || "").slice(0, 600) }, now);
+    await addEvidence(db, owner, task, step.id, { source_type: "browser", source_id: output.url || inputs.url, title: output.title || "Web page", url: output.url || inputs.url, revision: "", excerpt: "Page inspected in the isolated browser; body text is not retained." }, now);
   }
   if (tool === "codelab.run") {
     await addEvidence(db, owner, task, step.id, { source_type: "codelab", source_id: output.session?.id || "run", title: "Code lab run", revision: "", excerpt: String(output.stdout || output.result || "").slice(0, 600) }, now);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent } from "../live/google-write.mjs";
+import { replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent, shareDriveFile, readDriveMeta } from "../live/google-write.mjs";
 
 const docResponse = (revision, text) => ({ documentId: "doc_1", revisionId: revision, tabs: [{ tabProperties: { tabId: "tab_1", title: "Notes" }, documentTab: { body: { content: [{ paragraph: { elements: [{ textRun: { content: text } }] } }] } } }] });
 
@@ -57,4 +57,22 @@ test("calendar event update and delete verify the provider state", async () => {
   assert.equal(updated.id, "evt_1");
   const removed = await deleteCalendarEvent(call, args, "tok");
   assert.match(removed.result, /cancelled/i);
+});
+
+test("Drive sharing verifies the permission and sends no notification email", async () => {
+  const calls = [];
+  const call = async (url, token, body, method = body ? "POST" : "GET") => {
+    calls.push({ url, body, method });
+    if (url.includes("/permissions?sendNotificationEmail=false")) return { id: "perm_1", emailAddress: body.emailAddress, role: body.role, type: "user" };
+    if (url.includes("/permissions/perm_1")) return { id: "perm_1", emailAddress: "client@example.test", role: "reader", type: "user" };
+    if (url.includes("/files/file_1?")) return { id: "file_1", name: "Proposal", mimeType: "application/vnd.google-apps.document" };
+    throw Error("Unexpected " + url);
+  };
+  const shared = await shareDriveFile(call, { fileId: "file_1", email: "client@example.test", role: "reader" }, "tok");
+  assert.match(shared.result, /No email invitation/);
+  assert.ok(calls[0].url.includes("sendNotificationEmail=false"));
+  await assert.rejects(() => shareDriveFile(call, { fileId: "file_1", email: "bad", role: "reader" }, "tok"), /recipient email/);
+  await assert.rejects(() => shareDriveFile(call, { fileId: "file_1", email: "a@b.co", role: "owner" }, "tok"), /reader, commenter or writer/);
+  const meta = await readDriveMeta(call, { id: "file_1" }, "tok");
+  assert.equal(meta.name, "Proposal");
 });

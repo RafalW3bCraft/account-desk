@@ -143,6 +143,10 @@ try {
     assert.ok(JSON.parse(await readFile(statePath, "utf8")).docText.includes("Meeting preparation"));
     await click("Follow up");
     assert.match(await page.locator("#prompt").inputValue(), /Follow-up about/);
+    await page.locator("#prompt").fill("Search Gmail for Cedar renewal");
+    await click("Plan & act");
+    await visible("1 matching thread(s)");
+    assert.equal(await page.locator("#conversation .turn.user").count(), 2);
     await page.locator("#prompt").fill("");
     await click("Save chat");
     await visible("Chat saved to Recent work.");
@@ -332,6 +336,27 @@ try {
     assert.deepEqual(audit, []);
     const reduced = await page.evaluate(() => getComputedStyle(document.querySelector("#notice")).transitionDuration);
     assert.match(reduced, /^0s|0\.00001s|1e-05s/);
+    await page.setViewportSize({ width: 375, height: 800 });
+    const zoomed = await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+      const overflow = document.documentElement.scrollWidth > innerWidth;
+      document.documentElement.style.fontSize = "";
+      return overflow;
+    });
+    assert.equal(zoomed, false, "horizontal overflow at 200% text zoom");
+    await page.setViewportSize({ width: 1366, height: 900 });
+  });
+
+  await step("touch interaction works on a mobile viewport", async () => {
+    const touchContext = await browser.newContext({ viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: engine === "chromium" });
+    const touchPage = await touchContext.newPage();
+    await touchPage.goto(base);
+    await touchPage.locator("#menuToggle").tap();
+    assert.ok(await touchPage.locator("#sidebar").isVisible());
+    await touchPage.locator("#sidebar").getByRole("link", { name: "Assistant", exact: true }).tap();
+    await touchPage.getByRole("button", { name: "Cedar renewal follow-up", exact: true }).tap();
+    assert.match(await touchPage.locator("#prompt").inputValue(), /Cedar renewal/);
+    await touchContext.close();
   });
 
   await step("clear task and keys clears temporary state without deleting saved receipts", async () => {

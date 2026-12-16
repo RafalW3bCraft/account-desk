@@ -201,3 +201,39 @@ test("responses carry correlation IDs and safe reads retry once before failing",
   assert.equal(started.task.steps[0].attempts, 2);
   assert.equal(calls, 2);
 });
+
+test("agent decline and edits invalidate approval without external writes", async (t) => {
+  const state = { threads: [{ threadId: "thread_1", subject: "Cedar renewal" }], files: [{ id: "doc_1", kind: "doc", title: "Cedar proposal" }], revision: "rev_1", latestId: "msg_1", busy: false, writes: 0, sends: 0 };
+  const { call } = await liveWorker(t, binding(state));
+  const task = (await (await call({ op: "agent:start", goal: "Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note", start: nextMonday(), zone: "UTC" })).json()).task;
+  const first = await (await call({ op: "agent:prepare", id: task.id, stepId: "s6" })).json();
+  const declined = await call({ op: "agent:decline", id: task.id, stepId: "s6", nonce: first.nonce });
+  assert.equal(declined.status, 200);
+  assert.equal(state.writes, 0);
+  assert.equal((await call({ op: "agent:approve", id: task.id, stepId: "s6", nonce: first.nonce })).status, 422);
+  const second = await (await call({ op: "agent:prepare", id: task.id, stepId: "s6" })).json();
+  const edited = await call({ op: "agent:edit", id: task.id, stepId: "s6", content: "Edited after review" });
+  assert.equal(edited.status, 200);
+  assert.equal((await call({ op: "agent:approve", id: task.id, stepId: "s6", nonce: second.nonce })).status, 422);
+  assert.equal(state.writes, 0);
+  const third = await (await call({ op: "agent:prepare", id: task.id, stepId: "s6" })).json();
+  assert.match(third.review.body, /Edited after review/);
+  const approved = await call({ op: "agent:approve", id: task.id, stepId: "s6", nonce: third.nonce });
+  assert.equal(approved.status, 200);
+  assert.equal(state.writes, 1);
+});
+
+test("agent blocks explicitly on no results and concurrent conversation saves conflict", async (t) => {
+  const state = { threads: [], files: [], revision: "rev_1", latestId: "msg_1", busy: false, writes: 0, sends: 0 };
+  const { call } = await liveWorker(t, binding(state));
+  const blocked = (await (await call({ op: "agent:start", goal: "Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note", start: nextMonday(), zone: "UTC" })).json()).task;
+  assert.equal(blocked.status, "blocked");
+  assert.match(blocked.blockedReason, /No matching Gmail thread/i);
+  const saved = (await (await call({ op: "conversation:save", title: "Chat", messages: [{ role: "user", content: "Hello" }] })).json()).conversation;
+  const [a, b] = await Promise.all([
+    call({ op: "conversation:save", id: saved.id, title: "A", messages: [{ role: "user", content: "A" }] }),
+    call({ op: "conversation:save", id: saved.id, title: "B", messages: [{ role: "user", content: "B" }] }),
+  ]);
+  assert.equal([a, b].filter((res) => res.status === 200).length, 1);
+  assert.equal([a, b].filter((res) => res.status === 409).length, 1);
+});

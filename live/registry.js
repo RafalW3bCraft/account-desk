@@ -12,7 +12,7 @@ const obj = (properties, required = [], extra = {}) => ({
 });
 const str = (max = 300, min = 1) => ({ type: "string", minLength: min, maxLength: max });
 
-export const TOOL_REGISTRY = Object.freeze([
+const tools = [
   {
     id: "gmail.search",
     title: "Search Gmail",
@@ -142,6 +142,16 @@ export const TOOL_REGISTRY = Object.freeze([
     inputSchema: obj({ title: str(200), text: str(6000, 0) }, ["title"]),
     limits: { timeoutMs: 30000, maxInputBytes: 8000, maxOutputBytes: 8000, retrySafeReads: 0 },
     verification: "The created file ID is read back from Drive with its title and owner account.",
+  },
+  {
+    id: "drive.share",
+    title: "Share Drive file",
+    description: "Grant one reviewed person reader, commenter or writer access to a Drive file. No invitation email is sent.",
+    service: "drive", kind: "write", sensitivity: "private", approval: "explicit",
+    permissions: ["drive.file"], accounts: ["drive"], availability: "google", localOnly: true,
+    inputSchema: obj({ fileId: str(160), email: str(254), role: { type: "string", enum: ["reader", "commenter", "writer"] } }, ["fileId", "email", "role"]),
+    limits: { timeoutMs: 20000, maxInputBytes: 1024, maxOutputBytes: 4000, retrySafeReads: 0 },
+    verification: "The created permission is read back and matched to the reviewed email and role.",
   },
   {
     id: "docs.read",
@@ -333,7 +343,26 @@ export const TOOL_REGISTRY = Object.freeze([
     limits: { timeoutMs: 30000, maxInputBytes: 3000, maxOutputBytes: 4000, retrySafeReads: 0 },
     verification: "A job ID is recorded; status and output retrieval are separate reads.",
   },
-]);
+];
+
+const outputSchemas = {
+  "gmail.search": obj({ account: str(254), emails: { type: "array", items: { type: "object" } }, nextPageToken: str(512, 0) }, ["account", "emails"]),
+  "gmail.thread": obj({ account: str(254), id: str(128), messages: { type: "array", items: { type: "object" } }, incomplete: { type: "boolean" } }, ["account", "id", "messages"]),
+  "gmail.drafts": obj({ account: str(254), drafts: { type: "array", items: { type: "object" } } }, ["account", "drafts"]),
+  "drive.search": obj({ account: str(254), files: { type: "array", items: { type: "object" } } }, ["account", "files"]),
+  "docs.read": obj({ account: str(254), id: str(160), title: str(260), revision: str(512), tabs: { type: "array", items: { type: "object" } } }, ["account", "id", "revision"]),
+  "sheets.read": obj({ account: str(254), id: str(160), range: str(180), values: { type: "array", items: { type: "array" } } }, ["account", "id", "range"]),
+  "calendar.availability": obj({ slots: { type: "array", items: str(40) }, calendarAccount: str(254), zone: str(80) }, ["slots", "calendarAccount"]),
+  "github.handoff": obj({ repository: str(140), source: str(120), commits: { type: "array", items: { type: "object" } }, issues: { type: "array", items: { type: "object" } } }, ["repository", "source"]),
+  "github.commits": obj({ result: str(6000), link: str(500, 0) }, ["result"]),
+  "mcp.tool": obj({ data: { type: "object" }, text: str(5000) }, ["text"]),
+  "browser.inspect": obj({ url: str(500), title: str(200), text: str(6000), links: { type: "array", items: { type: "object" } }, buttons: { type: "array", items: { type: "object" } }, fields: { type: "array", items: { type: "object" } } }, ["url", "title"]),
+  "codelab.run": obj({ exitCode: { type: "integer" }, stdout: str(65536, 0), stderr: str(65536, 0), timedOut: { type: "boolean" }, truncated: { type: "boolean" }, files: { type: "array", items: { type: "object" } } }, ["exitCode", "stdout", "stderr"]),
+  "memory.search": obj({ memories: { type: "array", items: { type: "object" } }, total: { type: "integer" } }, ["memories", "total"]),
+  "skills.catalog": obj({ skills: { type: "array", items: { type: "object" } }, query: str(120, 0) }, ["skills"]),
+};
+const defaultOutput = { type: "object", description: "Bounded provider result. The verification method describes what is checked before a receipt is recorded." };
+export const TOOL_REGISTRY = Object.freeze(tools.map((tool) => ({ ...tool, outputSchema: outputSchemas[tool.id] || defaultOutput })));
 
 const byId = new Map(TOOL_REGISTRY.map((tool) => [tool.id, tool]));
 export function getTool(id) {
@@ -377,6 +406,7 @@ export function registrySnapshot(context = {}) {
       permissions: tool.permissions,
       accounts: tool.accounts,
       inputSchema: tool.inputSchema,
+      outputSchema: tool.outputSchema,
       limits: tool.limits,
       verification: tool.verification,
       localOnly: Boolean(tool.localOnly),

@@ -3,7 +3,7 @@ import { applyMigrations } from "./database.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage, writeGmailReply } from "./gmail-reply.mjs";
 import { readSheetSnapshot, updateSheetRow } from "./sheets-update.mjs";
-import { appendDoc, appendSheetRow, replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent } from "./google-write.mjs";
+import { appendDoc, appendSheetRow, replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent, readDriveMeta, shareDriveFile } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { readGmailExtras, writeGmailDraft } from "./gmail-drafts.mjs";
 import { codelabAPI } from "./codelab.mjs";
@@ -119,6 +119,8 @@ async function execute(method, a, token) {
     return writeGmailDraft(call, token, method, a);
   }
   if (method === "drive_create") return createDriveDoc(call, a, token);
+  if (method === "drive_meta") return readDriveMeta(call, a, token);
+  if (method === "drive_share") return shareDriveFile(call, a, token);
   if (method === "docs_replace") return replaceDocText(call, a, token);
   if (method === "update_event") return updateCalendarEvent(call, a, token);
   if (method === "delete_event") return deleteCalendarEvent(call, a, token);

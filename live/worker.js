@@ -390,6 +390,15 @@ function plan(d, config) {
     check(typeof text === "string" && text.length <= 6000 && !/\u0000/.test(text), "Starter text must be up to 6,000 characters of plain text.");
     return { kind, title, text };
   }
+  if (kind === "driveShare") {
+    const fileId = field(d.fileId, 160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(fileId), "Select a valid Drive file.");
+    const email = field(d.email, 254);
+    check(/^[a-z0-9_.+%-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email), "Enter one recipient email address.");
+    const role = field(d.role, 20);
+    check(["reader", "commenter", "writer"].includes(role), "Choose reader, commenter or writer access.");
+    return { kind, fileId, email, role };
+  }
   if (kind === "docsReplace") {
     const id = field(d.id, 160);
     check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Doc.");
@@ -739,6 +748,10 @@ async function dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot) {
     const out = await invoke(ctx, "mail", "drive_create", { title: p.title, text: p.text });
     return { id: out.id, result: out.result || "Google Doc created." };
   }
+  if (p.kind === "driveShare") {
+    const out = await invoke(ctx, "mail", "drive_share", { fileId: p.fileId, email: p.email, role: p.role });
+    return { id: out.id, result: out.result || "Sharing permission added and verified." };
+  }
   if (p.kind === "docsReplace") {
     const out = await invoke(ctx, "mail", "docs_replace", { ...p, account: identity });
     return { id: out.revision || out.id, result: out.result || "Document text replaced." };
@@ -915,7 +928,7 @@ async function handle(env, ctx, owner, d, internal = false) {
     const google =
       ["mail", "mailThread", "files", "fileRead", "draftList", "draftRead", "attachment", "followupSearch", "followupPrepare", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
-        ["event", "eventUpdate", "eventDelete", "send", "draft", "draftUpdate", "draftDelete", "draftSend", "docNote", "sheetRow", "sheetUpdate", "driveCreate", "docsReplace"].includes(d.kind));
+        ["event", "eventUpdate", "eventDelete", "send", "draft", "draftUpdate", "draftDelete", "draftSend", "docNote", "sheetRow", "sheetUpdate", "driveCreate", "driveShare", "docsReplace"].includes(d.kind));
     if (git || google) {
       const credential = keyOf(d);
       check(!/\s/.test(credential), "Enter the access token only.");
@@ -1481,7 +1494,7 @@ async function handle(env, ctx, owner, d, internal = false) {
   const p = plan(d, config);
   if (p.threadId)
     check(env.DESK_LOCAL === true, "Threaded replies require the local Gmail connector.");
-  if (["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate", "draftUpdate", "draftDelete", "draftSend", "eventUpdate", "eventDelete"].includes(p.kind))
+  if (["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate", "driveShare", "draftUpdate", "draftDelete", "draftSend", "eventUpdate", "eventDelete"].includes(p.kind))
     check(env.DESK_LOCAL === true, "This write is currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
   if (d.key)
@@ -1503,7 +1516,7 @@ async function handle(env, ctx, owner, d, internal = false) {
   const service =
     ["event", "eventUpdate", "eventDelete"].includes(p.kind)
       ? "cal"
-      : ["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate"].includes(p.kind)
+      : ["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate", "driveShare"].includes(p.kind)
         ? "drive"
         : ["send", "draft", "draftUpdate", "draftDelete", "draftSend"].includes(p.kind)
           ? "mail"
@@ -1585,6 +1598,10 @@ async function handle(env, ctx, owner, d, internal = false) {
     const current = await invoke(ctx, "mail", "draft_read", { draftId: p.draftId, account: identity });
     check(current?.account === identity && current.draft?.id === p.draftId && current.draft.rawHash === p.expectedRawHash,
       "The draft changed or is unavailable. Reopen it and review again.");
+  }
+  if (env.DESK_LOCAL === true && p.kind === "driveShare") {
+    const meta = await invoke(ctx, "mail", "drive_meta", { id: p.fileId });
+    check(meta?.id === p.fileId, "Select a file from Drive before sharing it.");
   }
   if (env.DESK_LOCAL === true && p.kind === "docsReplace") {
     check(identity === p.account, "The Drive account changed. Read the file again.");

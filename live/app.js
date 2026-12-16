@@ -36,6 +36,7 @@ const kinds = {
   eventUpdate: "Update private event",
   eventDelete: "Cancel private event",
   driveCreate: "Create Google Doc",
+  driveShare: "Share Drive file (no email invitation)",
   docsReplace: "Replace text in Google Doc",
 };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1045,6 +1046,15 @@ async function searchDrive(query, pageToken, account) {
               add(preview,"pre",tab.text || "No supported text.");
             }
             link(preview,"Open in Google Docs ↗",`https://docs.google.com/document/d/${file.id}/edit`);
+            const shareDetails=add(preview,"details","");
+            add(shareDetails,"summary","Share with one person (no invitation email)");
+            const shareEmail=add(add(shareDetails,"label","Recipient email"),"input","");
+            shareEmail.type="email"; shareEmail.maxLength=254;
+            const shareRole=add(add(shareDetails,"label","Access level"),"select","");
+            for(const [value,label] of [["reader","Reader"],["commenter","Commenter"],["writer","Writer"]]) shareRole.add(new Option(label,value));
+            const shareReview=add(shareDetails,"button","Review sharing");
+            shareReview.type="button";
+            shareReview.onclick=()=>run(()=>review({kind:"driveShare",fileId:file.id,email:shareEmail.value.trim(),role:shareRole.value}));
             const eligibleTabs=file.tabs.filter(tab=>tab.tabId && tab.text.endsWith("\n"));
             if (!file.omitted && file.revision && eligibleTabs.length) {
               const tabLabel=add(preview,"label","Destination tab");
@@ -2375,7 +2385,9 @@ function renderConversation() {
   const box = $("conversation");
   box.replaceChildren();
   if (!conversation.length) {
-    box.append(emptyStateTemplate.cloneNode(true));
+    const empty = emptyStateTemplate.cloneNode(true);
+    for (const control of empty.querySelectorAll("button, input, select, textarea")) control.disabled = false;
+    box.append(empty);
     $("conversationMode").textContent = "TEMPORARY CHAT · NOT SAVED";
     $("conversationTitle").textContent = "What would you like to get done?";
     return;
@@ -3193,6 +3205,18 @@ function renderCodelabResult(out) {
     add(box, "h4", "Diagnostics");
     for (const item of out.diagnostics) add(box, "p", item.message);
   }
+  const downloadResult = add(box, "button", "Download result");
+  downloadResult.type = "button";
+  downloadResult.className = "secondary";
+  downloadResult.onclick = () => {
+    const text = `Result: ${out.result || ""}\nExit: ${out.exitCode ?? "none"}\nTimed out: ${Boolean(out.timedOut)}\nTruncated: ${Boolean(out.truncated)}\n\nSTDOUT\n${out.stdout || ""}\n\nSTDERR\n${out.stderr || ""}\n`;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "account-desk-codelab-result.txt";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  };
   add(box, "h4", "Standard output");
   add(box, "pre", out.stdout || "(empty)");
   add(box, "h4", "Standard error");
