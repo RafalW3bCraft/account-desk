@@ -123,8 +123,9 @@ export function planGoal(goal, provided = {}, context = {}, now = Date.now()) {
   }
 
   // Inbox search.
-  if (/\b(email|emails|mail|inbox|thread|message)\b/.test(g.lower)) {
-    const query = inputs.topic || g.lower.replace(/.*?\b(?:for|about|search|find|latest|show)\b/, "").trim().slice(0, 160) || "";
+  if (/\b(email|emails|gmail|mail|inbox|thread|message)\b/.test(g.lower)) {
+    const afterFor = /\b(?:for|about)\s+(.+)$/i.exec(g.text)?.[1]?.trim() || "";
+    const query = (inputs.topic || afterFor || g.lower.replace(/.*?\b(?:search|find|latest|show)\b/, "").replace(/^\s*(?:gmail|mail|inbox)\b/i, "")).trim().slice(0, 160) || "";
     if (!query) {
       return { ...base, intent: "inbox_search", title: "Search Gmail", summary: "Search the connected mailbox for matching threads.",
         question: { field: "topic", question: "What should I search for in Gmail?" } };
