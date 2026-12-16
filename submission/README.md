@@ -2,6 +2,8 @@
 
 Status: **product implemented and verified; event submission NOT sent.** No HackerSquad intake attempt has been made because the intake link is not available here and no explicit submission authorization or existing confirmation has been provided. Check for an existing confirmation before any submission attempt. Published deadline: **Monday, December 21, 2026 at 07:59 UTC**.
 
+Verified public commit (code + browser CI green): [`bdde35cda3e65a13611e017c34925c801962306a`](https://github.com/RafalW3bCraft/account-desk/commit/bdde35cda3e65a13611e017c34925c801962306a) on `buildathon/account-desk-agent` (GitHub Actions run `49812895321`: `verify` and `browser` jobs both passed). `main` remains unchanged at `62b06f395b3bb88304d9428d6a9ff6f33dd4c323`. CI runs the browser workflows with Firefox because GitHub-hosted Ubuntu runners restrict Chromium's OS sandbox; Chromium with its sandbox enabled is verified on the local development host (practice, connected and workspace workflows all pass).
+
 ## Project overview
 
 **Intended user.** Founders and account managers at small businesses who handle client requests across an inbox, calendar and shared files.
