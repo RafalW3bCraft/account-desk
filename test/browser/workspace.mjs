@@ -191,6 +191,17 @@ try {
     await page.locator("#memoryText").fill("Cedar prefers Tuesday morning calls.");
     await page.locator("#memoryLabel").fill("Cedar");
     await click("Save memory");
+    await page.waitForFunction(
+      () => {
+        const status = document.querySelector("#memoryStatus")?.textContent || "";
+        const notice = (document.querySelector("#notice")?.textContent || "").trim();
+        return status.includes("Memory saved explicitly.") || (notice.length > 0 && notice !== "Working…");
+      },
+      null,
+      { timeout: 15000 },
+    );
+    const memoryNotice = (await page.locator("#notice").textContent()).trim();
+    assert.equal(memoryNotice, "", "memory save failed: " + memoryNotice);
     await visible("Memory saved explicitly.");
     await page.locator("#memoryQuery").fill("Cedar");
     await click("Search memory");
