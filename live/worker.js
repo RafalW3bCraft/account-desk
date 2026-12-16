@@ -510,7 +510,7 @@ async function googleIdentity(ctx, service) {
   }
   throw new AssistantError(missing);
 }
-async function dispatch(p, d, ctx, identity) {
+async function dispatch(p, d, ctx, identity, schemaRevision) {
   if (p.kind === "slack" || p.kind === "notion")
     return team(p, keyOf(d), false);
   if (p.kind === "tool") {
@@ -522,6 +522,7 @@ async function dispatch(p, d, ctx, identity) {
       p.args,
       [p.tool],
       Boolean(p.protocol),
+      { strict:true, expected:schemaRevision },
     );
     return { result: out.text, ack: true };
   }
@@ -1220,7 +1221,7 @@ async function handle(env, ctx, owner, d) {
       d.approved === true && typeof d.nonce === "string",
       "Review this action first.",
     );
-    if (service) {
+    if (service || p.kind === "tool") {
       const review = await query(
         "SELECT receipt FROM live_receipts WHERE owner=? AND fingerprint=? AND nonce=? AND state='review' AND updated>?",
         owner,
@@ -1238,8 +1239,11 @@ async function handle(env, ctx, owner, d) {
   const identity = service ? await googleIdentity(ctx, service) : null;
   if (p.kind === "event" && p.calendarAccount)
     check(identity === p.calendarAccount, "The calendar account changed. Check availability again.");
+  const schemaRevision = p.kind === "tool"
+    ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
+    : null;
   const bound = await hash(
-    JSON.stringify(service ? [p, key, identity] : [p, key]),
+    JSON.stringify(service ? [p, key, identity] : schemaRevision ? [p,key,schemaRevision] : [p, key]),
   );
   if (d.op === "review") {
     const nonce = crypto.randomUUID();
@@ -1265,13 +1269,15 @@ async function handle(env, ctx, owner, d) {
     const review = service
       ? { [service === "mail" ? "sender" : service === "drive" ? "Drive account" : "calendar account"]: identity, ...p }
       : p;
-    return json({ review, nonce });
+    return json({ review: schemaRevision ? { ...review, "schema revision":schemaRevision } : review, nonce });
   }
   if (service)
     check(
       bound === expected,
       "The account or credential changed. Review the action again.",
     );
+  if (schemaRevision)
+    check(bound === expected, "The MCP tool schema, credentials, or review changed. Discover tools and review again.");
   if (p.kind === "event") {
     const busy = await free(
       ctx,
@@ -1335,7 +1341,7 @@ async function handle(env, ctx, owner, d) {
       : "Approval changed, expired or was already used. Refresh receipts.",
   );
   try {
-    const out = await dispatch(p, d, ctx, identity);
+    const out = await dispatch(p, d, ctx, identity, schemaRevision);
     check(out.ack || out.id, "Provider receipt missing.");
     const saved = await query(
       "UPDATE live_receipts SET state='confirmed',receipt=?,updated=? WHERE owner=? AND fingerprint=? AND state='dispatching'",

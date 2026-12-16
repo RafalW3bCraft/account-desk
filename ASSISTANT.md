@@ -184,3 +184,15 @@ on a different account. Approval checks the exact interval again and blocks an
 overlapping busy interval. Google free/busy and event creation are separate
 calls; an external change between them can still race with creation. No guest
 availability is checked and no invitations are sent.
+
+### Configured MCP tool reviews
+
+Before offering an approval, Account Desk discovers the selected configured
+tool, checks the submitted JSON against its input schema, and binds the review
+to a schema digest. It repeats the checks before dispatch. A changed schema or
+credential requires a fresh review. The validator supports typed objects,
+properties, required fields, additional properties, arrays, scalar enums and
+constants, and length and numeric bounds. Tools with unsupported assertions
+(for example, references, custom formats or pattern constraints) are held
+rather than treated as valid. Descriptions cannot grant permissions. Public
+GitHub MCP handoffs do not use the configured write-capable connector.

@@ -1,3 +1,4 @@
+import { validateMcpInput, mcpSchemaDigest } from "./mcp-schema.js";
 const version = "2025-06-18";
 export class AssistantError extends Error {}
 export class RateLimited extends AssistantError {}
@@ -103,6 +104,7 @@ export async function mcp(
   args,
   allowed,
   modern = false,
+  reviewOptions = {},
 ) {
   const clientInfo = { name: "account-desk", version: "1.0.0" };
   const protocol = "2026-07-28";
@@ -211,6 +213,14 @@ export async function mcp(
         partial: Boolean(cursor && list.size < names.size),
       };
     check(list.has(tool), "That tool is unavailable.");
+    if (reviewOptions.strict) {
+      const schema = list.get(tool).schema;
+      validateMcpInput(schema,args);
+      const digest = await mcpSchemaDigest(schema);
+      check(!reviewOptions.expected || reviewOptions.expected === digest,
+        "The MCP tool schema changed. Discover tools and review again.");
+      if (reviewOptions.inspect) return { digest, schema };
+    }
     const result = await rpc("tools/call", { name: tool, arguments: args });
     check(Array.isArray(result.content), "Missing MCP tool response.");
     const text = result.content

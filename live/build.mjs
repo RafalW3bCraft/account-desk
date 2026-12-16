@@ -9,12 +9,14 @@ for (const [path, name, type] of [
   files[path] = [await read(name), type + "; charset=utf-8"];
 }
 const internal =
-  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar)\.js";$/gm;
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar|mcp-schema)\.js";$/gm;
 const bundle =
   "const files=" +
   JSON.stringify(files) +
   ";\n" +
-  (await read("providers.js")).replace(/^export /gm, "") +
+  (await read("providers.js")).replace(internal, "").replace(/^export /gm, "") +
+  "\n" +
+  (await read("mcp-schema.js")).replace(internal, "").replace(/^export /gm, "") +
   "\n" +
   (await read("mcp.js")).replace(internal, "").replace(/^export /gm, "") +
   "\n" +
