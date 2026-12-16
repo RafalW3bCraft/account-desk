@@ -5,6 +5,7 @@ const pages = {
   repo: "Project activity",
   mail: "Inbox",
   compose: "Compose",
+  files: "Files",
   calendar: "Calendar",
   media: "Audio & video",
   team: "Team updates",
@@ -516,7 +517,7 @@ async function post(data) {
   if (access?.local) {
     if (data.op === "repo" && keys.GitHub) data.key = key("GitHub");
     if (
-      (["mail", "mailThread", "free", "identity"].includes(data.op) ||
+      (["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
           ["event", "send", "draft"].includes(data.kind))) &&
       keys.Google
@@ -737,6 +738,71 @@ async function searchMail(query, pageToken, account) {
   };
 }
 on("search", () => searchMail(val("query")));
+async function searchDrive(query, pageToken, account) {
+  const {files: result} = await post({op:"files",query,pageToken,account});
+  return () => {
+    reset();
+    const box = $("output");
+    box.hidden = false;
+    add(box,"h2","Drive search · " + query);
+    add(box,"p","Drive account: " + result.account);
+    if (result.incomplete) add(box,"p","Drive reported incomplete search results.");
+    if (!result.files.length) add(box,"p","No matching documents or spreadsheets on this page.");
+    const preview = document.createElement("section");
+    for (const entry of result.files) {
+      const row = add(box,"article","");
+      add(row,"h3",entry.title || "(Untitled file)");
+      add(row,"p",`${entry.kind === "doc" ? "Google Docs" : "Google Sheets"} · ${entry.id}${entry.modified ? " · " + entry.modified : ""}`);
+      let range;
+      if (entry.kind === "sheet") {
+        const label=add(row,"label","A1 range (up to 100 rows by 20 columns)");
+        range=add(label,"input","");
+        range.placeholder="Sheet1!A1:D10";
+        range.maxLength=180;
+      }
+      const open=add(row,"button",entry.kind === "doc" ? "Read document" : "Read cells");
+      open.type="button";
+      open.onclick=() => run(async () => {
+        const {file} = await post({op:"fileRead",account:result.account,kind:entry.kind,id:entry.id,range:range?.value.trim()});
+        return () => {
+          preview.replaceChildren();
+          box.prepend(preview);
+          const heading=add(preview,"h3",file.title || entry.title || "File preview");
+          heading.tabIndex=-1;
+          add(preview,"p",`Read as ${file.account} · ${file.id}${file.revision ? " · revision " + file.revision : ""}`);
+          if (file.omitted) add(preview,"p","Some content is omitted. Open the original for the complete file.");
+          if (entry.kind === "doc") {
+            for (const tab of file.tabs) {
+              add(preview,"h4",tab.title || "Document tab");
+              add(preview,"pre",tab.text || "No supported text.");
+            }
+            link(preview,"Open in Google Docs ↗",`https://docs.google.com/document/d/${file.id}/edit`);
+          } else {
+            add(preview,"p",file.range);
+            if (!file.values.length) add(preview,"p","This range did not return any cells.");
+            const table=add(preview,"table","");
+            add(table,"caption",`Displayed cells in ${file.range}`);
+            const body=add(table,"tbody","");
+            for (const line of file.values) {
+              const tr=add(body,"tr","");
+              for (const value of line) add(tr,"td",value);
+            }
+            link(preview,"Open in Google Sheets ↗",`https://docs.google.com/spreadsheets/d/${file.id}/edit`);
+          }
+          heading.focus();
+          heading.scrollIntoView({block:"nearest"});
+        };
+      });
+    }
+    if (result.nextPageToken) {
+      const next=add(box,"button","Next Drive page");
+      next.type="button";
+      next.onclick=()=>run(()=>searchDrive(query,result.nextPageToken,result.account));
+    }
+    box.focus();
+  };
+}
+on("driveSearch", () => searchDrive(val("driveQuery")));
 let past = [];
 let catalog = null;
 function modelForTask() {

@@ -26,7 +26,7 @@
       <nav aria-label="Workspace">
         <a href="#assistant">Assistant</a><a href="#repo">GitHub</a
         ><a href="#mail">Inbox</a><a href="#compose">Compose</a
-        ><a href="#calendar">Calendar</a><a href="#media">Audio &amp; video</a
+        ><a href="#calendar">Calendar</a><a href="#files">Files</a><a href="#media">Audio &amp; video</a
         ><a href="#team">Team</a><a href="#mcp">MCP tools</a
         ><a href="#browser">Browser</a><a href="#connections">Connections</a>
       </nav>
@@ -174,6 +174,16 @@
                 through search results. Attachments are listed, not opened.
               </p>
               <button>Search inbox</button>
+            </form>
+          </section>
+          <section id="files" hidden>
+            <h2>Search files in your Google Workspace</h2>
+            <p>Local read-only access for Google Docs and Sheets. Use a title prefix. Connect your Google account with access to the files you want to read.</p>
+            <a href="#connections">Open Connections</a>
+            <form id="driveSearch">
+              <label for="driveQuery">File name prefix</label>
+              <input id="driveQuery" maxlength="160" required placeholder="Cedar renewal" />
+              <button>Search Drive</button>
             </form>
           </section>
           <section id="compose" hidden>

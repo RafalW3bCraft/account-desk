@@ -84,7 +84,7 @@ async function invoke(ctx, key, method, args) {
     throw new AssistantError("Workspace connection unavailable.");
   }
   if (raw?.status === "reauthentication_required") throw new Consent();
-  if (raw?.status === "local_gmail_read_failed" && ctx.props.localConnection)
+  if (raw?.status === "local_google_read_failed" && ctx.props.localConnection)
     throw new AssistantError(field(raw.message, 240));
   if (raw?.status !== "success" || raw.result?.isError) {
     const reason = new Map([
@@ -619,7 +619,7 @@ async function handle(env, ctx, owner, d) {
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
-      ["mail", "mailThread", "free", "identity"].includes(d.op) ||
+      ["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
         ["event", "send", "draft"].includes(d.kind));
     if (git || google) {
@@ -844,6 +844,26 @@ async function handle(env, ctx, owner, d) {
   if (d.op === "identity") {
     const account = await googleIdentity(ctx, d.service);
     return json({ result: account });
+  }
+  if (d.op === "files" || d.op === "fileRead") {
+    check(env.DESK_LOCAL === true, "Drive file reads are currently available in the local workspace only.");
+    if (d.op === "files") {
+      if (d.pageToken) check(typeof d.account === "string" && d.account.trim(), "Search again before opening another page.");
+      const files = await invoke(ctx, "mail", "drive_search", {
+        query: field(d.query, 160),
+        ...(d.account ? { account: field(d.account, 250) } : {}),
+        ...(d.pageToken ? { pageToken: field(d.pageToken, 512) } : {}),
+      });
+      check(Array.isArray(files.files) && files.account && (!d.account || d.account === files.account), "Drive search unavailable. Check your Google account.");
+      return json({ files });
+    }
+    const id = field(d.id, 160), account = field(d.account, 250);
+    check(/^[a-zA-Z0-9_-]+$/.test(id) && ["doc", "sheet"].includes(d.kind), "Select a Docs or Sheets file.");
+    const file = await invoke(ctx, "mail", d.kind === "doc" ? "docs_read" : "sheets_read", {
+      id, account, ...(d.kind === "sheet" ? { range: field(d.range, 180) } : {}),
+    });
+    check(file.id === id && file.account === account, "File or account changed. Search Drive again.");
+    return json({file});
   }
   if (d.op === "mailThread") {
     check(env.DESK_LOCAL === true, "Thread opening is currently available in the local workspace only.");

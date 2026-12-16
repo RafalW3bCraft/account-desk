@@ -98,3 +98,14 @@ complete content or attachments. A changed mailbox invalidates pagination and
 thread selection. This path uses the existing local access-token setup and
 requires Gmail profile and message read access; it does not add OAuth sign-in,
 modify message read status, send a reply, or alter the hosted Inbox.
+
+### Local Google files
+
+Open **Files**, search Drive by title prefix, and select a Docs or Sheets file.
+The local token needs access to the selected file and the relevant read scopes
+for Drive metadata, Docs, or Sheets. The displayed Drive account must match
+on subsequent pages and file previews. Docs previews cover bounded text across
+tabs and tables, not media or every document element. Sheets requires an A1
+rectangle of at most 100 rows by 20 columns and displays values as formatted
+by Sheets. This is read-only and uses the existing token entry flow; writes,
+safe sharing, browser verification and live receipt evidence are not covered.

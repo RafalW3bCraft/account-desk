@@ -383,3 +383,8 @@ summary {
 #practicePanel button { margin: .25rem .5rem .25rem 0; }
 .practice-card { border: 1px solid #b8cfc5; border-radius: .5rem; padding: 1rem; margin-block: .75rem; overflow-wrap: anywhere; }
 .practice-card pre { white-space: pre-wrap; }
+
+#output article { margin-block: 1rem; overflow-wrap: anywhere; }
+#output table { display: block; max-width: 100%; overflow: auto; margin-block: .75rem; border-collapse: collapse; }
+#output td { padding: .4rem; border: 1px solid #b8cfc5; white-space: pre-wrap; }
+#output caption { text-align: left; font-weight: bold; }

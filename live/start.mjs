@@ -1,4 +1,5 @@
 import "./build.mjs";
+import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
@@ -156,11 +157,14 @@ async function execute(method, a, token) {
   }
   throw Error("Unsupported action.");
 }
-async function gmailRead(method, args, token) {
+async function googleRead(method, args, token) {
+  const mailRead = method === "search_emails" || method === "get_thread";
+  const provider = mailRead ? "Gmail" : "Google Workspace";
+  const read = mailRead ? readGmail : readGoogleFiles;
   // Each request has its own deadline; the overall read is also bounded.
   const deadline = AbortSignal.timeout(20000);
   try {
-    const structuredContent = await readGmail(async (url) => {
+    const structuredContent = await read(async (url) => {
       const response = await fetch(url, {
         headers: { accept: "application/json", authorization: "Bearer " + token },
         redirect: "error",
@@ -168,22 +172,22 @@ async function gmailRead(method, args, token) {
       });
       if (!response.ok) {
         void response.body?.cancel().catch(() => {});
-        if (response.status === 401) throw new GmailReadError("Gmail access expired. Reconnect in Connections.");
-        if (response.status === 403) throw new GmailReadError("Gmail denied this read. Check your account and required read scope.");
-        if (response.status === 429) throw new RateLimited("Gmail quota reached. Wait, then try again.");
-        if (response.status === 404) throw new GmailReadError("Message or thread unavailable. Search again.");
-        throw new GmailReadError("Gmail could not complete the read. Try again later.");
+        if (response.status === 401) throw new GmailReadError(`${provider} access expired. Reconnect in Connections.`);
+        if (response.status === 403) throw new GmailReadError(`${provider} denied this read. Check your account and required read scope.`);
+        if (response.status === 429) throw new RateLimited(`${provider} quota reached. Wait, then try again.`);
+        if (response.status === 404) throw new GmailReadError(`${provider} resource unavailable. Search again.`);
+        throw new GmailReadError(`${provider} could not complete the read. Try again later.`);
       }
       return payload(response);
     }, method, args);
     return { status: "success", result: { structuredContent } };
   } catch (error) {
-    const message = deadline.aborted ? "Gmail read timed out. Try again."
-      : error instanceof RateLimited || error instanceof GmailReadError ? error.message
+    const message = deadline.aborted ? `${provider} read timed out. Try again.`
+      : error instanceof RateLimited || error instanceof GmailReadError || error instanceof GoogleFilesError ? error.message
       : error instanceof AssistantError && error.message === "Response exceeds the size limit."
-        ? "Gmail response exceeds the read limit. Open the thread in Gmail to see its full content."
-        : "Gmail read unavailable. Check your connection and try again.";
-    return { status: "local_gmail_read_failed", message };
+        ? `${provider} response exceeds the read limit. Open the source directly for its full content.`
+        : `${provider} read unavailable. Check your connection and try again.`;
+    return { status: "local_google_read_failed", message };
   }
 }
 function localConnection(provider, override) {
@@ -197,7 +201,8 @@ function localConnection(provider, override) {
         (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
       if (service === "google" && !token)
         return { status: "reauthentication_required" };
-      if (method === "search_emails" || method === "get_thread") return gmailRead(method, args, token);
+      if (["search_emails", "get_thread", "drive_search", "docs_read", "sheets_read"].includes(method))
+        return googleRead(method, args, token);
       const structuredContent = await execute(method, args, token);
       return { status: "success", result: { structuredContent } };
     },
