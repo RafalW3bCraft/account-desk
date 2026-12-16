@@ -195,8 +195,12 @@ export async function codelabAPI(data, now = Date.now()) {
   const result = await (async () => {
     const interpreter = data.language === "python" ? "/opt/account-desk/python3" : "/opt/account-desk/node";
     const script = data.language === "python" ? "main.py" : "main.js";
-    const memory = data.language === "python" ? "262144" : "786432";
-    const shell = `ulimit -v ${memory} 2>/dev/null; ulimit -t 5 2>/dev/null; ulimit -f 4096 2>/dev/null; exec ${interpreter} ${script}`;
+    // Node 24 reserves a large virtual address range for V8; cap its heap
+    // explicitly and allow the virtual reservation while keeping CPU, file
+    // size and wall-clock limits tight.
+    const memory = data.language === "python" ? "262144" : "2097152";
+    const heap = data.language === "javascript" ? " --max-old-space-size=256" : "";
+    const shell = `ulimit -v ${memory} 2>/dev/null; ulimit -t 5 2>/dev/null; ulimit -f 4096 2>/dev/null; exec ${interpreter}${heap} ${script}`;
     const args = [
       "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
       "--ro-bind", "/bin", "/bin", "--dev", "/dev", "--bind", dir, "/work",
