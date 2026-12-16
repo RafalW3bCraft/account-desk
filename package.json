@@ -16,6 +16,7 @@
     "test:browser": "node test/browser/practice.mjs",
     "test:browser:connected": "DESK_BROWSER_SCENARIO=connected node test/browser/practice.mjs",
     "test:browser:workspace": "node test/browser/workspace.mjs",
-    "test:browser:all": "node test/browser/practice.mjs && DESK_BROWSER_SCENARIO=connected node test/browser/practice.mjs && node test/browser/workspace.mjs"
+    "test:browser:all": "node test/browser/practice.mjs && DESK_BROWSER_SCENARIO=connected node test/browser/practice.mjs && node test/browser/workspace.mjs",
+    "check:clean": "node scripts/clean-install-check.mjs"
   }
 }

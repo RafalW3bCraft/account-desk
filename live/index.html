@@ -335,6 +335,12 @@
                 <a id="setupSlack" href="#connections/slackKey" hidden>Add Slack token</a>
                 <a id="setupNotion" href="#connections/notionKey" hidden>Add Notion token</a>
               </div>
+              <div id="teamSearch">
+                <label for="slackQuery">Slack message search (optional; requires search:read)</label>
+                <input id="slackQuery" maxlength="160" placeholder="Cedar renewal" />
+                <label for="notionQuery">Notion page search (optional)</label>
+                <input id="notionQuery" maxlength="160" placeholder="Cedar renewal" />
+              </div>
               <div class="actions">
                 <button id="slackRead" hidden>Read Slack</button><button id="notionRead" hidden>Read Notion</button>
               </div>

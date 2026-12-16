@@ -170,3 +170,34 @@ test("cancelled tasks cannot prepare writes; conversations and audit are owner-s
   assert.ok(audit.events.some((e) => e.action === "agent.cancel"));
   assert.equal((await (await call({ op: "audit:list" }, "other")).json()).events.length, 0);
 });
+
+test("responses carry correlation IDs and safe reads retry once before failing", async (t) => {
+  const state = { threads: [{ threadId: "thread_1", subject: "Cedar renewal" }], files: [{ id: "doc_1", kind: "doc", title: "Cedar proposal" }], revision: "rev_1", latestId: "msg_1", busy: false, writes: 0, sends: 0 };
+  const { call } = await liveWorker(t, binding(state));
+  const status = await call({ op: "status" });
+  assert.match(status.headers.get("x-correlation-id") || "", /^[a-f0-9-]{36}$/);
+
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { agentAPI } = await import("../live/agent.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const file of readdirSync("drizzle").sort()) db.exec(readFileSync("drizzle/" + file, "utf8"));
+  const DB = { prepare(sql) { const st = db.prepare(sql); return { bind(...args) { return { first: () => st.get(...args), all: () => ({ results: st.all(...args) }), run: () => ({ meta: { changes: st.run(...args).changes } }) }; } }; } };
+  let calls = 0;
+  const services = {
+    env: { DESK_LOCAL: true }, ctx: {},
+    async handle(_env, _ctx, _owner, data) {
+      if (data.op === "free") {
+        calls++;
+        if (calls === 1) return Response.json({ error: "Calendar read timed out. Try again." }, { status: 502 });
+        return Response.json({ slots: [nextMonday(), new Date(Date.parse(nextMonday()) + 1800000).toISOString()], calendarAccount: account, zone: "UTC", result: "ok" });
+      }
+      throw Error("Unexpected op " + data.op);
+    },
+  };
+  const started = await agentAPI(DB, "A", { op: "agent:start", goal: "Find a free time next week", zone: "UTC", start: nextMonday() }, Date.now(), services);
+  assert.equal(started.task.status, "completed");
+  assert.equal(started.task.steps[0].attempts, 2);
+  assert.equal(calls, 2);
+});

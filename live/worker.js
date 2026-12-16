@@ -446,6 +446,11 @@ function plan(d, config) {
     check(/^[\w-]+$/.test(voice), "Check your voice ID.");
     return { kind, voice, text: field(d.text, 1200, true) };
   }
+  if (kind === "videoCancel") {
+    const id = field(d.id, 100);
+    check(/^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(id), "Select a Runway job from your history.");
+    return { kind, id };
+  }
   if (kind === "video")
     return {
       kind,
@@ -476,12 +481,25 @@ function plan(d, config) {
   }
   throw new AssistantError("Unknown action.");
 }
-async function team(p, token, read) {
+async function team(p, token, read, query = "") {
   const opts = {
     authorization: "Bearer " + token,
     "content-type": "application/json",
   };
   if (p.kind === "slack") {
+    if (read && query) {
+      const result = await api(
+        fetch,
+        "https://slack.com/api/search.messages?query=" + encodeURIComponent(query) + "&count=5&sort=timestamp&sort_dir=desc",
+        token,
+      );
+      check(result.ok === true, "Slack search did not confirm the request. Check the token's search:read scope.");
+      const matches = Array.isArray(result.messages?.matches) ? result.messages.matches.slice(0, 5) : [];
+      return {
+        result: matches.map((m) => [m.channel?.name || m.channel?.id || "channel", m.user || "", String(m.text || "").slice(0, 260), m.permalink || ""].join(" · ")).join("\n").slice(0, 3000) || "No Slack messages matched that search.",
+        link: matches[0]?.permalink || undefined,
+      };
+    }
     const result = await api(
       fetch,
       read
@@ -510,6 +528,20 @@ async function team(p, token, read) {
               .slice(0, 2600) || "No messages returned.",
         }
       : { id: result.ts };
+  }
+  if (read && query) {
+    const response = await request(fetch, "https://api.notion.com/v1/search", {
+      headers: { ...opts, "notion-version": "2022-06-28" },
+      method: "POST",
+      body: JSON.stringify({ query, page_size: 5, filter: { property: "object", value: "page" }, sort: { direction: "descending", timestamp: "last_edited_time" } }),
+    });
+    const found = await payload(response);
+    check(Array.isArray(found.results), "Notion search did not confirm the request.");
+    const pages = found.results.slice(0, 5).map((page) => {
+      const title = Object.values(page.properties || {}).flatMap((prop) => Array.isArray(prop?.title) ? prop.title : []).map((part) => part.plain_text || "").join("").trim();
+      return [title || "(Untitled page)", page.id, page.url || ""].join(" · ");
+    });
+    return { result: pages.join("\n").slice(0, 3000) || "No Notion pages matched that search." };
   }
   const url = "https://api.notion.com/v1/blocks/" + p.target + "/children";
   const headers = { ...opts, "notion-version": "2022-06-28" };
@@ -632,6 +664,17 @@ async function dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot) {
       account: identity,
     });
     return { id: out.range || out.id, result: out.result || "Row appended." };
+  }
+  if (p.kind === "videoCancel") {
+    const response = await fetch(runway + "/tasks/" + p.id, {
+      method: "DELETE",
+      headers: { authorization: "Bearer " + keyOf(d), ...runHeaders, accept: "application/json" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (response.body) await response.body.cancel().catch(() => {});
+    check(response.ok || response.status === 404, "Runway did not confirm the cancellation.");
+    return { id: p.id, ack: true, result: response.status === 404 ? "The Runway job was already cancelled or deleted." : "Cancellation or deletion requested. Refund eligibility depends on the provider's status check." };
   }
   if (p.kind === "voice") {
     const r = await request(
@@ -1037,7 +1080,8 @@ async function handle(env, ctx, owner, d, internal = false) {
   if (d.op === "team") {
     const p = plan({ ...d, text: "" }, config);
     check(["slack", "notion"].includes(p.kind), "Unsupported connection.");
-    return json(await team(p, keyOf(d), true));
+    const query = d.query === undefined || d.query === "" ? "" : field(d.query, 160);
+    return json(await team(p, keyOf(d), true, query));
   }
   if (d.op === "cancel") {
     const change = await query(
@@ -1450,7 +1494,7 @@ async function handle(env, ctx, owner, d, internal = false) {
         ),
       "Remove credentials from the action details.",
     );
-  if (["voice", "video", "slack", "notion"].includes(p.kind)) keyOf(d);
+  if (["voice", "video", "videoCancel", "slack", "notion"].includes(p.kind)) keyOf(d);
   const fingerprint = await hash(
     JSON.stringify(p.kind === "event" ? ["calendar", p.start] : p),
   );
@@ -1532,6 +1576,10 @@ async function handle(env, ctx, owner, d, internal = false) {
       check(thread.id===evidence.thread && thread.account===evidence.account && thread.messages?.at(-1)?.id===evidence.message,
         "The latest message changed. Read the follow-up evidence and review a new note.");
     }
+  }
+  if (p.kind === "videoCancel") {
+    const owned = await query("SELECT 1 AS present FROM live_receipts WHERE owner=? AND kind='video' AND receipt=?", owner, p.id).first();
+    check(owned, "Select a Runway job from your history.");
   }
   if (env.DESK_LOCAL === true && ["draftUpdate", "draftDelete", "draftSend"].includes(p.kind)) {
     const current = await invoke(ctx, "mail", "draft_read", { draftId: p.draftId, account: identity });

@@ -92,6 +92,24 @@ function diagnostics(language, stderr) {
   return out;
 }
 
+function pruneArtifacts(dir, inputNames, language) {
+  const main = language === "python" ? "main.py" : "main.js";
+  const skip = new Set([".session.json", main, ...inputNames]);
+  let count = 0, total = 0;
+  for (const name of readdirSync(dir)) {
+    if (skip.has(name) || !fileNameOk(name)) continue;
+    const info = statSync(join(dir, name));
+    if (!info.isFile()) continue;
+    count++;
+    total += info.size;
+  }
+  if (count <= 100 && total <= 5 * 1024 * 1024) return false;
+  for (const name of readdirSync(dir)) {
+    if (skip.has(name) || !fileNameOk(name)) continue;
+    try { rmSync(join(dir, name), { force: true }); } catch {}
+  }
+  return true;
+}
 function listArtifacts(dir, inputNames, language) {
   const main = language === "python" ? "main.py" : "main.js";
   const skip = new Set([".session.json", main, ...inputNames]);
@@ -217,7 +235,8 @@ export async function codelabAPI(data, now = Date.now()) {
       try { child.stdin.end(data.stdin || ""); } catch {}
     });
   })();
-  const files = listArtifacts(dir, inputNames, data.language);
+  const pruned = pruneArtifacts(dir, inputNames, data.language);
+  const files = pruned ? [] : listArtifacts(dir, inputNames, data.language);
   const session = {
     language: data.language, lastCode: data.code, runs: (previous?.runs || 0) + 1,
     created: previous?.created || started, updated: now, lastExit: result.code, lastTimedOut: result.timedOut,
@@ -230,7 +249,7 @@ export async function codelabAPI(data, now = Date.now()) {
     timedOut: result.timedOut, truncated: result.truncated,
     durationMs: Date.now() - started,
     diagnostics: diagnostics(data.language, result.stderr),
-    diff, files,
+    diff, files, filesPruned: pruned,
     result: result.timedOut ? "Execution stopped after the time limit. Check for an infinite loop." : result.truncated ? "Output exceeded 64 KB and was stopped." : result.code === 0 ? "Code finished successfully." : "Code exited with an error. Review the diagnostics.",
   };
 }

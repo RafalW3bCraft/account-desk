@@ -17,3 +17,19 @@ jobs:
           node-version: '24'
       - run: npm test
       - run: npm run build && node --check dist/server/index.js && node --check live/app.js
+      - run: npm run check:clean
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run test:browser:all
+        env:
+          DESK_BROWSER: chromium

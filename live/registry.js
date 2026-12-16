@@ -314,6 +314,16 @@ export const TOOL_REGISTRY = Object.freeze([
     verification: "An audio/mpeg response is required and the provider request ID is recorded.",
   },
   {
+    id: "media.videoCancel",
+    title: "Cancel or delete Runway job",
+    description: "Cancel a pending or running Runway job, or delete a completed job. Refunds depend on provider status.",
+    service: "media", kind: "write", sensitivity: "private", approval: "explicit",
+    permissions: ["video:generate"], accounts: ["runway"], availability: "runway", localOnly: false,
+    inputSchema: obj({ id: { type: "string", minLength: 36, maxLength: 36 } }, ["id"]),
+    limits: { timeoutMs: 20000, maxInputBytes: 512, maxOutputBytes: 2000, retrySafeReads: 0 },
+    verification: "The provider must confirm the cancellation with 204 or an idempotent 404.",
+  },
+  {
     id: "media.video",
     title: "Generate video",
     description: "Start a five-second Runway video job after explicit paid-generation approval.",

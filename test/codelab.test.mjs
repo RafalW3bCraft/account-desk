@@ -71,3 +71,11 @@ test("Code lab isolates sessions, validates files and previews diffs", async (t)
   assert.ok(preview.diff.lines.some((line) => line.startsWith("-")));
   assert.ok(preview.diff.lines.some((line) => line.startsWith("+")));
 });
+
+test("Code lab prunes excessive session file output", async (t) => {
+  await withTempDir(t);
+  const id = newSession();
+  const out = await codelabAPI({ op: "codelab:run", sessionId: id, language: "javascript", code: 'const fs=require("fs"); for(let i=0;i<130;i++) fs.writeFileSync("f"+i+".txt","x");' });
+  assert.equal(out.filesPruned, true);
+  assert.equal(out.files.length, 0);
+});

@@ -23,6 +23,7 @@ const kinds = {
   event: "Create private event",
   voice: "Generate paid speech",
   video: "Generate paid video",
+  videoCancel: "Cancel or delete Runway job",
   slack: "Post to Slack",
   notion: "Append to Notion",
   tool: "Call MCP tool",
@@ -1494,7 +1495,7 @@ function service(kind) {
   if (kind === "slack") return key("Slack");
   if (kind === "notion") return key("Notion");
   if (kind === "voice") return key("ElevenLabs");
-  if (kind === "video") return key("Runway");
+  if (kind === "video" || kind === "videoCancel") return key("Runway");
   if (kind === "tool" && keys.MCP) return key("MCP");
 }
 async function review(data) {
@@ -1724,7 +1725,7 @@ for (const source of ["slack", "notion"]) {
   $(source + "Read").onclick = () =>
     run(() =>
       read(
-        { op: "team", kind: source, key: service(source) },
+        { op: "team", kind: source, key: service(source), query: val(source + "Query") },
         source === "slack" ? "Slack messages" : "Notion blocks",
       ),
     );
@@ -1860,11 +1861,14 @@ function render(out, append = false) {
         $("eventTitle").focus();
       };
     }
-    if (row.kind === "video" && row.receipt)
+    if (row.kind === "video" && row.receipt) {
       add(item, "button", "Video status").onclick = () =>
         run(() =>
           read({ op: "job", id: row.receipt, key: key("Runway") }, "Runway"),
         );
+      add(item, "button", "Cancel/delete job").onclick = () =>
+        run(() => review({ kind: "videoCancel", id: row.receipt }));
+    }
     if (
       row.state === "uncertain" ||
       (row.state === "dispatching" && Date.now() - row.updated > 300000)
