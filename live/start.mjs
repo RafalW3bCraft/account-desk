@@ -49,7 +49,7 @@ const DB = {
 const git = "https://api.github.com/repos/";
 const calendar = "https://www.googleapis.com/calendar/v3";
 const mail = "https://gmail.googleapis.com/gmail/v1/users/me";
-async function call(url, token, payload) {
+async function call(url, token, body, method = body ? "POST" : "GET") {
   const res = await fetch(url, {
     headers: {
       "content-type": "application/json",
@@ -57,13 +57,16 @@ async function call(url, token, payload) {
       "user-agent": "account-desk",
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
-    method: payload ? "POST" : "GET",
-    body: payload ? JSON.stringify(payload) : undefined,
+    method,
+    body: body ? JSON.stringify(body) : undefined,
     redirect: "error",
     signal: AbortSignal.timeout(25000),
   });
-  if (!res.ok) throw Error("No provider receipt.");
-  return res.json();
+  if (!res.ok) {
+    void res.body?.cancel().catch(() => {});
+    throw Error("No provider receipt.");
+  }
+  return payload(res);
 }
 async function execute(method, a, token) {
   if (method === "search_commits") {
@@ -88,7 +91,7 @@ async function execute(method, a, token) {
     return { email: about.user?.emailAddress };
   }
   if (method === "docs_append") {
-    return appendDoc(call, { id: a.id, revision: a.revision, text: a.text }, token);
+    return appendDoc(call, { id: a.id, tabId:a.tabId, revision: a.revision, text: a.text }, token);
   }
   if (method === "sheets_append") {
     return appendSheetRow(call, { id: a.id, range: a.range, row: a.row }, token);

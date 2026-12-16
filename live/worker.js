@@ -341,7 +341,9 @@ function plan(d, config) {
     check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Doc.");
     const revision = field(d.revision, 512);
     check(/^[\x21-\x7e]{1,512}$/.test(revision), "Read the document again before preparing a note.");
-    return { kind, id, revision, text: field(d.text, 6000, true) };
+    const tabId = field(d.tabId,160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(tabId), "Select a valid document tab.");
+    return { kind, id, revision, tabId, account:field(d.account,254), text: field(d.text, 6000, true) };
   }
   if (kind === "sheetRow") {
     const id = field(d.id, 160);
@@ -530,6 +532,7 @@ async function dispatch(p, d, ctx, identity, schemaRevision) {
     const out = await invoke(ctx, "mail", "docs_append", {
       id: p.id,
       revision: p.revision,
+      tabId: p.tabId,
       account: identity,
       text: p.text,
     });
@@ -1256,6 +1259,19 @@ async function handle(env, ctx, owner, d) {
     check(latest.reply?.address === p.to && latest.reply?.subject === p.subject,
       "The reviewed recipient or subject does not match this Gmail thread. Open it again.");
   }
+  if (env.DESK_LOCAL === true && p.kind === "docNote") {
+    check(identity===p.account, "The Drive account changed. Read the file again.");
+    const current = await invoke(ctx, "mail", "docs_read", {
+      id: p.id,
+      account: identity,
+    });
+    check(
+      current?.id === p.id && current.account===identity && current.revision === p.revision,
+      "The document changed. Read it again and review a new note.",
+    );
+    check(!current.omitted && current.tabs?.some(tab=>tab.tabId===p.tabId && tab.text?.endsWith("\n")),
+      "The selected tab cannot be verified safely. Choose a fully readable document tab.");
+  }
   const schemaRevision = p.kind === "tool"
     ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
     : null;
@@ -1306,16 +1322,6 @@ async function handle(env, ctx, owner, d) {
     check(
       Date.parse(p.start) > Date.now(),
       "Select a future start and review again.",
-    );
-  }
-  if (env.DESK_LOCAL === true && p.kind === "docNote") {
-    const current = await invoke(ctx, "mail", "docs_read", {
-      id: p.id,
-      account: identity,
-    });
-    check(
-      current?.id === p.id && current.revision === p.revision,
-      "The document changed. Read it again and review a new note.",
     );
   }
   if (env.DESK_LOCAL === true && p.kind === "sheetRow") {

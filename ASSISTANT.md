@@ -206,3 +206,9 @@ threaded draft must match a separate read of its raw bytes and destination. If
 Gmail normalizes the message or the read fails, the attempted write remains
 uncertain and replay is blocked; inspect the draft in Gmail. No live Gmail
 normalization or delivery has been verified here.
+
+A Docs note review now requires an explicit tab and the account used to read
+it. The adapter verifies that the exact note was appended at the end of that
+same tab, not merely that matching text appears somewhere in the document.
+Appending is unavailable when content is omitted or the selected tab cannot
+be read back reliably.

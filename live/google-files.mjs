@@ -63,8 +63,7 @@ function docOutput(result) {
   return {tabs, omitted};
 }
 export function extractDocText(result) {
-  const output = docOutput(result);
-  return { text: output.tabs.map(tab => tab.text).join('\n'), omitted: output.omitted };
+  return docOutput(result);
 }
 export async function readGoogleFiles(get, method, args) {
   if (method === 'drive_search') {

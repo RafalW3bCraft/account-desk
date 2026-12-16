@@ -26,7 +26,7 @@ async function fixture(t, runtime = { DESK_LOCAL: true }) {
   const binding = { async invoke(_id, method, args) {
     calls.push({ method, args });
     if (method === 'drive_identity') return { status: 'success', result: { structuredContent: { email: 'owner@example.test' } } };
-    if (method === 'docs_read') return { status: 'success', result: { structuredContent: { id: args.id, account: args.account, revision, tabs: [] } } };
+    if (method === 'docs_read') return { status: 'success', result: { structuredContent: { id: args.id, account: args.account, revision, tabs: [{tabId:"t1",text:"Existing\n"}] } } };
     if (method === 'docs_append') return { status: 'success', result: { structuredContent: { revision: 'rev_2', result: 'Document updated and read back.' } } };
     throw Error('unexpected ' + method);
   } };
@@ -37,7 +37,7 @@ async function fixture(t, runtime = { DESK_LOCAL: true }) {
   }), { DB, ...runtime }, { props: { CONNECTORS: binding } });
   return { calls, call, setRevision: value => { revision = value; } };
 }
-const note = { kind: 'docNote', id: 'doc_1', revision: 'rev_1', text: 'Meeting note' };
+const note = { kind: 'docNote', id: 'doc_1', revision: 'rev_1', tabId:'t1', account:'owner@example.test', text: 'Meeting note' };
 test('Docs note approval binds revision, rechecks before dispatch, and verifies read-back receipt', async t => {
   const x = await fixture(t);
   const review = await x.call({ op: 'review', ...note });

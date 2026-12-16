@@ -823,14 +823,21 @@ async function searchDrive(query, pageToken, account) {
               add(preview,"pre",tab.text || "No supported text.");
             }
             link(preview,"Open in Google Docs ↗",`https://docs.google.com/document/d/${file.id}/edit`);
-            const noteLabel=add(preview,"label","Append a meeting note (reviewed before writing)");
-            const note=add(noteLabel,"textarea","");
-            note.rows=4;
-            note.maxLength=6000;
-            note.placeholder="Write the meeting note to append to this document.";
-            const noteReview=add(preview,"button","Review note append");
-            noteReview.type="button";
-            noteReview.onclick=()=>run(()=>review({kind:"docNote",id:file.id,revision:file.revision,text:note.value}));
+            const eligibleTabs=file.tabs.filter(tab=>tab.tabId && tab.text.endsWith("\n"));
+            if (!file.omitted && file.revision && eligibleTabs.length) {
+              const tabLabel=add(preview,"label","Destination tab");
+              const tabs=add(tabLabel,"select","");
+              for (const tab of eligibleTabs) tabs.add(new Option(tab.title || tab.tabId,tab.tabId));
+              const noteLabel=add(preview,"label","Append a meeting note (reviewed before writing)");
+              const note=add(noteLabel,"textarea","");
+              note.rows=4;
+              note.maxLength=6000;
+              note.placeholder="Write the meeting note to append to this tab.";
+              const noteReview=add(preview,"button","Review note append");
+              noteReview.type="button";
+              noteReview.onclick=()=>run(()=>review({kind:"docNote",id:file.id,revision:file.revision,tabId:tabs.value,account:file.account,text:note.value}));
+              tabs.addEventListener("change",dismiss);
+            } else add(preview,"p","Append unavailable: a fully readable document tab and editable revision are required.");
           } else {
             add(preview,"p",file.range);
             if (!file.values.length) add(preview,"p","This range did not return any cells.");
