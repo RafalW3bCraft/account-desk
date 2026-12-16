@@ -49,3 +49,90 @@ export async function appendSheetRow(call, args, token) {
     throw Error('The appended row could not be verified. Read the sheet before retrying.');
   return { id: updatedRange, range: updatedRange, result: 'Row appended and read back.' };
 }
+
+// Exact literal text replacement in one reviewed tab. Replacement is only
+// allowed when the exact text occurs once in the whole readable document.
+export async function replaceDocText(call, args, token) {
+  if (!docId(args.id) || !docId(args.tabId) || !revision(args.revision)) throw Error('Document, tab or revision is invalid.');
+  if (typeof args.find !== 'string' || !args.find || args.find.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(args.find))
+    throw Error('Enter 1–2,000 characters of exact text to replace.');
+  if (typeof args.replace !== 'string' || args.replace.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(args.replace))
+    throw Error('Enter up to 2,000 characters of literal replacement text.');
+  const url = `${docs}/${args.id}?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS`;
+  const count = (text, needle) => text.split(needle).length - 1;
+  const read = async (expectedRevision) => {
+    const result = await call(url, token);
+    if (result?.documentId !== args.id) throw Error('Document response did not match the requested file.');
+    const { tabs, omitted } = extractDocText(result);
+    if (omitted) throw Error('This document has omitted or unsupported content and cannot be verified safely.');
+    const tab = tabs.find((item) => item.tabId === args.tabId);
+    if (!tab) throw Error('The selected tab is unavailable. Read the document again.');
+    const total = tabs.reduce((sum, item) => sum + count(item.text, args.find), 0);
+    if (expectedRevision && result.revisionId !== expectedRevision) throw Error('The document changed. Read it again and review the replacement.');
+    return { revision: result.revisionId, tabText: tab.text, total };
+  };
+  const before = await read(args.revision);
+  if (before.total !== 1) throw Error('The exact text must occur once in the whole readable document. Adjust the text or edit in Google Docs.');
+  const updated = await call(`${docs}/${args.id}:batchUpdate`, token, {
+    requests: [{ replaceAllText: { containsText: { text: args.find, matchCase: true }, replaceText: args.replace } }],
+    writeControl: { requiredRevisionId: args.revision },
+  });
+  if (updated?.documentId !== args.id) throw Error('Document response did not match the requested file.');
+  const after = await read();
+  if (!revision(after.revision) || after.revision === args.revision || after.tabText !== before.tabText.replace(args.find, args.replace))
+    throw Error('The replacement could not be read back exactly. Check the document before retrying.');
+  return { id: after.revision, revision: after.revision, result: 'Document text replaced and read back.' };
+}
+
+const driveApi = 'https://www.googleapis.com/drive/v3/files';
+export async function createDriveDoc(call, args, token) {
+  if (typeof args.title !== 'string' || !args.title.trim() || args.title.length > 200 || /[\x00-\x1f]/.test(args.title))
+    throw Error('Enter a document title of 1–200 characters.');
+  if (args.text !== undefined && (typeof args.text !== 'string' || args.text.length > 6000 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(args.text)))
+    throw Error('Starter text must be up to 6,000 characters of plain text.');
+  const created = await call(`${driveApi}?fields=id,name,mimeType`, token, { name: args.title.trim(), mimeType: 'application/vnd.google-apps.document' });
+  if (!docId(created?.id) || created.name !== args.title.trim() || created.mimeType !== 'application/vnd.google-apps.document')
+    throw Error('Drive did not confirm the new document.');
+  if (args.text?.trim()) {
+    const doc = await call(`${docs}/${created.id}?includeTabsContent=true`, token);
+    const tabId = doc?.tabs?.[0]?.tabProperties?.tabId;
+    if (!tabId) throw Error('The new document has no writable tab. Open it in Google Docs.');
+    const inserted = await call(`${docs}/${created.id}:batchUpdate`, token, {
+      requests: [{ insertText: { endOfSegmentLocation: { tabId }, text: args.text } }],
+    });
+    if (inserted?.documentId !== created.id) throw Error('The starter text could not be confirmed.');
+    const check = await call(`${docs}/${created.id}?includeTabsContent=true`, token);
+    const { tabs, omitted } = extractDocText(check);
+    if (omitted || !tabs.some((tab) => tab.tabId === tabId && tab.text.includes(args.text.trim().slice(0, 80))))
+      throw Error('The new document text could not be read back. Check Drive before retrying.');
+  }
+  const verified = await call(`${driveApi}/${created.id}?fields=id,name,mimeType`, token);
+  if (verified?.id !== created.id || verified.name !== args.title.trim()) throw Error('The created file could not be verified.');
+  return { id: created.id, result: 'Google Doc created and verified.' };
+}
+
+const calendarApi = 'https://www.googleapis.com/calendar/v3';
+const eventIdOk = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+const isoMinute = (value) => typeof value === 'string' && /^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(value);
+export async function updateCalendarEvent(call, args, token) {
+  if (!eventIdOk(args.eventId) || !args.calendar_id || !isoMinute(args.start) || !isoMinute(args.end))
+    throw Error('Select a valid event and future UTC interval.');
+  const url = `${calendarApi}/calendars/${encodeURIComponent(args.calendar_id)}/events/${encodeURIComponent(args.eventId)}`;
+  const updated = await call(url, token, { summary: args.title, start: { dateTime: args.start }, end: { dateTime: args.end } }, 'PATCH');
+  if (updated?.id !== args.eventId) throw Error('Calendar did not confirm the updated event.');
+  const verified = await call(url, token);
+  if (verified?.id !== args.eventId || verified.summary !== args.title ||
+      Date.parse(verified.start?.dateTime) !== Date.parse(args.start) || Date.parse(verified.end?.dateTime) !== Date.parse(args.end))
+    throw Error('The updated event could not be read back exactly. Check Calendar before retrying.');
+  return { id: args.eventId, result: 'Event updated and read back.' };
+}
+export async function deleteCalendarEvent(call, args, token) {
+  if (!eventIdOk(args.eventId) || !args.calendar_id) throw Error('Select a valid event to cancel.');
+  const url = `${calendarApi}/calendars/${encodeURIComponent(args.calendar_id)}/events/${encodeURIComponent(args.eventId)}`;
+  await call(url, token, undefined, 'DELETE');
+  let absent = false;
+  try { await call(url, token); }
+  catch (error) { if (error?.status === 404 || error?.status === 410) absent = true; }
+  if (!absent) throw Error('The cancellation could not be confirmed. Check Calendar before retrying.');
+  return { id: args.eventId, result: 'Event cancelled and confirmed absent.' };
+}

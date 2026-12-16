@@ -3,8 +3,9 @@ import { applyMigrations } from "./database.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage, writeGmailReply } from "./gmail-reply.mjs";
 import { readSheetSnapshot, updateSheetRow } from "./sheets-update.mjs";
-import { appendDoc, appendSheetRow } from "./google-write.mjs";
+import { appendDoc, appendSheetRow, replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
+import { readGmailExtras, writeGmailDraft } from "./gmail-drafts.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
@@ -52,9 +53,14 @@ async function call(url, token, body, method = body ? "POST" : "GET") {
   });
   if (!res.ok) {
     void res.body?.cancel().catch(() => {});
-    throw Error("No provider receipt.");
+    const error = Error("No provider receipt.");
+    error.status = res.status;
+    throw error;
   }
-  return payload(res);
+  if (res.status === 204) return {};
+  const text = await res.text();
+  if (!text.trim()) return {};
+  try { return JSON.parse(text); } catch { return {}; }
 }
 async function execute(method, a, token) {
   if (method === "search_commits") {
@@ -106,6 +112,13 @@ async function execute(method, a, token) {
     });
     return { calendars: [data.calendars[a.calendar_ids[0]]] };
   }
+  if (method === "draft_update" || method === "draft_delete" || method === "draft_send") {
+    return writeGmailDraft(call, token, method, a);
+  }
+  if (method === "drive_create") return createDriveDoc(call, a, token);
+  if (method === "docs_replace") return replaceDocText(call, a, token);
+  if (method === "update_event") return updateCalendarEvent(call, a, token);
+  if (method === "delete_event") return deleteCalendarEvent(call, a, token);
   if (method === "create_event") {
     return call(
       calendar +
@@ -138,8 +151,9 @@ async function execute(method, a, token) {
 }
 async function googleRead(method, args, token) {
   const mailRead = method === "search_emails" || method === "get_thread";
-  const provider = mailRead ? "Gmail" : "Google Workspace";
-  const read = mailRead ? readGmail : readGoogleFiles;
+  const mailExtra = ["draft_list", "draft_read", "attachment_get"].includes(method);
+  const provider = mailRead || mailExtra ? "Gmail" : "Google Workspace";
+  const read = mailRead ? readGmail : mailExtra ? readGmailExtras : readGoogleFiles;
   // Each request has its own deadline; the overall read is also bounded.
   const deadline = AbortSignal.timeout(20000);
   try {
@@ -180,7 +194,7 @@ function localConnection(provider, override) {
         (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
       if (service === "google" && !token)
         return { status: "reauthentication_required" };
-      if (["search_emails", "get_thread", "drive_search", "docs_read", "sheets_read"].includes(method))
+      if (["search_emails", "get_thread", "draft_list", "draft_read", "attachment_get", "drive_search", "docs_read", "sheets_read"].includes(method))
         return googleRead(method, args, token);
       const structuredContent = await execute(method, args, token);
       return { status: "success", result: { structuredContent } };

@@ -37,7 +37,7 @@ function mimeText(root) {
     const mime=short(part.mimeType,100).toLowerCase();
     const filename=short(part.filename,240);
     if (filename || /^attachment\b/i.test(headers(part,'content-disposition'))) {
-      attachments.push({filename:filename || '(unnamed attachment)', size:Number.isSafeInteger(part.body?.size) ? part.body.size : null, mimeType:mime});
+      attachments.push({filename:filename || '(unnamed attachment)', size:Number.isSafeInteger(part.body?.size) ? part.body.size : null, mimeType:mime, attachmentId:short(part.body?.attachmentId,500)});
       return {body:'',plain:false};
     }
     if (Array.isArray(part.parts) && part.parts.length) {
@@ -96,7 +96,8 @@ export async function readGmail(get,method,args) {
   const messages=thread.messages.slice(-10).map(m => {
     if (!idOk(m?.id) || m.threadId!==args.id) throw new GmailReadError('Provider returned a mismatched thread message.');
     const date=Number(m.internalDate);
-    return {id:m.id,subject:headers(m.payload,'subject'),from:headers(m.payload,'from'),reply:gmailReplyContext(m.payload,account), date:Number.isFinite(date) && date>0 && date<8.64e15 ? new Date(date).toISOString() : null,...mimeText(m.payload)};
+    const content=mimeText(m.payload);
+    return {id:m.id,subject:headers(m.payload,'subject'),from:headers(m.payload,'from'),reply:gmailReplyContext(m.payload,account), date:Number.isFinite(date) && date>0 && date<8.64e15 ? new Date(date).toISOString() : null,...content,attachments:content.attachments.map(file=>({...file,messageId:m.id}))};
   });
   return {account,id:args.id,messages,incomplete:thread.messages.length>10 || messages.some(m=>m.incomplete)};
 }

@@ -337,6 +337,16 @@ function plan(d, config) {
       ...(d.followup ? {followup:planFollowupSources(d.followup,kind,threadId)} : {}),
     };
   }
+  if (["draftUpdate", "draftDelete", "draftSend"].includes(kind)) {
+    const draftId = field(d.draftId, 128);
+    check(/^[a-zA-Z0-9_-]{1,128}$/.test(draftId), "Choose a valid Gmail draft.");
+    const expectedRawHash = field(d.expectedRawHash, 64);
+    check(/^[a-f0-9]{64}$/.test(expectedRawHash), "Reopen the draft before reviewing this action.");
+    if (kind !== "draftUpdate") return { kind, draftId, expectedRawHash };
+    const to = field(d.to, 254);
+    check(/^[a-z0-9_.+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(to), "Enter a single email address.");
+    return { kind, draftId, expectedRawHash, to, subject: field(d.subject, 180), body: field(d.body, 6000, true) };
+  }
   if (kind === "event") {
     const iso = field(d.start);
     check(/^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(iso), "Choose an exact UTC calendar minute.");
@@ -355,6 +365,41 @@ function plan(d, config) {
       start: new Date(time).toISOString(),
       end: new Date(time + half).toISOString(),
     };
+  }
+  if (kind === "eventUpdate" || kind === "eventDelete") {
+    const eventId = field(d.eventId, 200);
+    check(/^[A-Za-z0-9_-]{1,200}$/.test(eventId), "Select an event created through Account Desk.");
+    if (kind === "eventDelete")
+      return { kind, eventId, ...(d.calendarAccount ? { calendarAccount: field(d.calendarAccount, 254) } : {}) };
+    const iso = field(d.start);
+    check(/^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(iso), "Choose an exact UTC calendar minute.");
+    const time = Date.parse(iso);
+    check(time > Date.now() && time < Date.now() + 366 * 86400000 && time % 60000 === 0, "Choose a future time within one year.");
+    return {
+      kind, eventId,
+      ...(d.calendarAccount ? { calendarAccount: field(d.calendarAccount, 254) } : {}),
+      title: field(d.title, 160),
+      start: new Date(time).toISOString(),
+      end: new Date(time + half).toISOString(),
+    };
+  }
+  if (kind === "driveCreate") {
+    const title = field(d.title, 200);
+    const text = d.text === undefined ? "" : d.text;
+    check(typeof text === "string" && text.length <= 6000 && !/\u0000/.test(text), "Starter text must be up to 6,000 characters of plain text.");
+    return { kind, title, text };
+  }
+  if (kind === "docsReplace") {
+    const id = field(d.id, 160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Doc.");
+    const tabId = field(d.tabId, 160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(tabId), "Select a valid document tab.");
+    const revision = field(d.revision, 512);
+    check(/^[\x21-\x7e]{1,512}$/.test(revision), "Read the document again before preparing a replacement.");
+    const find = field(d.find, 2000);
+    const replace = d.replace === undefined ? "" : d.replace;
+    check(typeof replace === "string" && replace.length <= 2000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(replace), "Enter up to 2,000 characters of literal replacement text.");
+    return { kind, id, tabId, revision, account: field(d.account, 254), find, replace };
   }
   if (kind === "docNote") {
     const id = field(d.id, 160);
@@ -634,6 +679,26 @@ async function dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot) {
     );
     return { id: out.id };
   }
+  if (["draftUpdate", "draftDelete", "draftSend"].includes(p.kind)) {
+    const out = await invoke(ctx, "mail", { draftUpdate: "draft_update", draftDelete: "draft_delete", draftSend: "draft_send" }[p.kind], { ...p, account: identity });
+    return { id: out.id || p.draftId, ...(out.threadId ? { threadId: out.threadId } : {}), result: out.result || "Draft action confirmed." };
+  }
+  if (p.kind === "eventUpdate") {
+    const out = await invoke(ctx, "cal", "update_event", { calendar_id: identity, eventId: p.eventId, title: p.title, start: p.start, end: p.end, timezone_str: "UTC" });
+    return { id: out.id || p.eventId, result: out.result || "Event updated." };
+  }
+  if (p.kind === "eventDelete") {
+    const out = await invoke(ctx, "cal", "delete_event", { calendar_id: identity, eventId: p.eventId });
+    return { id: out.id || p.eventId, result: out.result || "Event cancelled." };
+  }
+  if (p.kind === "driveCreate") {
+    const out = await invoke(ctx, "mail", "drive_create", { title: p.title, text: p.text });
+    return { id: out.id, result: out.result || "Google Doc created." };
+  }
+  if (p.kind === "docsReplace") {
+    const out = await invoke(ctx, "mail", "docs_replace", { ...p, account: identity });
+    return { id: out.revision || out.id, result: out.result || "Document text replaced." };
+  }
   if (p.kind === "event") {
     const out = await invoke(ctx, "cal", "create_event", {
       calendar_id: identity,
@@ -788,9 +853,9 @@ async function handle(env, ctx, owner, d, internal = false) {
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
-      ["mail", "mailThread", "files", "fileRead", "followupSearch", "followupPrepare", "free", "identity"].includes(d.op) ||
+      ["mail", "mailThread", "files", "fileRead", "draftList", "draftRead", "attachment", "followupSearch", "followupPrepare", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
-        ["event", "send", "draft", "docNote", "sheetRow", "sheetUpdate"].includes(d.kind));
+        ["event", "eventUpdate", "eventDelete", "send", "draft", "draftUpdate", "draftDelete", "draftSend", "docNote", "sheetRow", "sheetUpdate", "driveCreate", "docsReplace"].includes(d.kind));
     if (git || google) {
       const credential = keyOf(d);
       check(!/\s/.test(credential), "Enter the access token only.");
@@ -1089,6 +1154,26 @@ async function handle(env, ctx, owner, d, internal = false) {
     check(thread?.id === d.id && thread.account === account && Array.isArray(thread.messages), "Thread unavailable. Search again.");
     return json({ thread });
   }
+  if (d.op === "draftList" || d.op === "draftRead" || d.op === "attachment") {
+    check(env.DESK_LOCAL === true, "Gmail drafts and attachments are available in the local workspace only.");
+    if (d.op === "draftList") {
+      const out = await invoke(ctx, "mail", "draft_list", { query: field(d.query || "", 160, false) || "" });
+      check(out.account && Array.isArray(out.drafts), "Draft list unavailable.");
+      return json(out);
+    }
+    if (d.op === "draftRead") {
+      const draftId = field(d.draftId, 128);
+      check(/^[a-zA-Z0-9_-]{1,128}$/.test(draftId), "Choose a valid draft.");
+      const out = await invoke(ctx, "mail", "draft_read", { draftId, ...(d.account ? { account: field(d.account, 254) } : {}) });
+      check(out.account && out.draft?.id === draftId, "Draft unavailable. Refresh the list.");
+      return json(out);
+    }
+    const messageId = field(d.messageId, 128), attachmentId = field(d.attachmentId, 500);
+    check(/^[a-zA-Z0-9_-]{1,128}$/.test(messageId) && /^[A-Za-z0-9_-]{1,500}$/.test(attachmentId), "Choose an attachment from an opened message.");
+    const out = await invoke(ctx, "mail", "attachment_get", { messageId, attachmentId, ...(d.account ? { account: field(d.account, 254) } : {}) });
+    check(out.account && out.attachment?.attachmentId === attachmentId, "Attachment unavailable.");
+    return json(out);
+  }
   if (d.op === "mail") {
     if (env.DESK_LOCAL && d.pageToken)
       check(typeof d.account === "string" && d.account.trim(), "Search again before opening another page.");
@@ -1328,8 +1413,8 @@ async function handle(env, ctx, owner, d, internal = false) {
   const p = plan(d, config);
   if (p.threadId)
     check(env.DESK_LOCAL === true, "Threaded replies require the local Gmail connector.");
-  if (["docNote", "sheetRow", "sheetUpdate"].includes(p.kind))
-    check(env.DESK_LOCAL === true, "Google Workspace writes are currently available in the local workspace only.");
+  if (["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate", "draftUpdate", "draftDelete", "draftSend", "eventUpdate", "eventDelete"].includes(p.kind))
+    check(env.DESK_LOCAL === true, "This write is currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
   if (d.key)
     check(
@@ -1348,11 +1433,11 @@ async function handle(env, ctx, owner, d, internal = false) {
   const key = await hash(d.key || "");
   // Preserve existing replay locks even when the account changes.
   const service =
-    p.kind === "event"
+    ["event", "eventUpdate", "eventDelete"].includes(p.kind)
       ? "cal"
-      : ["docNote", "sheetRow", "sheetUpdate"].includes(p.kind)
+      : ["docNote", "sheetRow", "sheetUpdate", "docsReplace", "driveCreate"].includes(p.kind)
         ? "drive"
-        : ["send", "draft"].includes(p.kind)
+        : ["send", "draft", "draftUpdate", "draftDelete", "draftSend"].includes(p.kind)
           ? "mail"
           : null;
   let expected;
@@ -1423,6 +1508,31 @@ async function handle(env, ctx, owner, d, internal = false) {
       check(thread.id===evidence.thread && thread.account===evidence.account && thread.messages?.at(-1)?.id===evidence.message,
         "The latest message changed. Read the follow-up evidence and review a new note.");
     }
+  }
+  if (env.DESK_LOCAL === true && ["draftUpdate", "draftDelete", "draftSend"].includes(p.kind)) {
+    const current = await invoke(ctx, "mail", "draft_read", { draftId: p.draftId, account: identity });
+    check(current?.account === identity && current.draft?.id === p.draftId && current.draft.rawHash === p.expectedRawHash,
+      "The draft changed or is unavailable. Reopen it and review again.");
+  }
+  if (env.DESK_LOCAL === true && p.kind === "docsReplace") {
+    check(identity === p.account, "The Drive account changed. Read the file again.");
+    const current = await invoke(ctx, "mail", "docs_read", { id: p.id, account: identity });
+    check(current?.id === p.id && current.account === identity && current.revision === p.revision,
+      "The document changed. Read it again and review a new replacement.");
+    const tabs = Array.isArray(current.tabs) ? current.tabs : [];
+    const count = (text, needle) => String(text).split(needle).length - 1;
+    const total = tabs.reduce((sum, tab) => sum + count(tab.text, p.find), 0);
+    check(!current.omitted && tabs.some((tab) => tab.tabId === p.tabId) && total === 1,
+      "The exact text must occur once in the whole readable document. Adjust the text or edit in Google Docs.");
+  }
+  if (env.DESK_LOCAL === true && ["eventUpdate", "eventDelete"].includes(p.kind)) {
+    const owned = await query("SELECT 1 AS present FROM live_receipts WHERE owner=? AND kind='event' AND receipt=?", owner, p.eventId).first();
+    check(owned, "Only events created through Account Desk can be changed or cancelled here.");
+    if (p.calendarAccount) check(identity === p.calendarAccount, "The calendar account changed. Check availability again.");
+  }
+  if (p.kind === "eventUpdate") {
+    const busy = await free(ctx, Date.parse(p.start), Date.parse(p.end), identity);
+    check(!calendarConflict(busy, Date.parse(p.start), Date.parse(p.end)), "That time is occupied. Check availability again.");
   }
   let sheetSnapshot;
   if (p.kind === "sheetUpdate") {
