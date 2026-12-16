@@ -8,730 +8,584 @@
     <script defer src="/app.js"></script>
   </head>
   <body>
-    <header>
-      <div>
-        <strong
-          ><span class="logo" aria-hidden="true">▦</span> Account Desk</strong
-        ><a href="#connections">Set up connections</a>
-      </div>
-    </header>
-    <main>
-      <div class="heading">
-        <div>
+    <a class="skip-link" href="#heading">Skip to workspace</a>
+    <div class="app-shell" id="appShell">
+      <aside class="sidebar" id="sidebar" aria-label="Account Desk navigation">
+        <div class="sidebar-head">
+          <strong class="brand"><span class="logo" aria-hidden="true">▦</span> Account Desk</strong>
+          <button id="sidebarToggle" type="button" class="icon-button" aria-expanded="true" aria-controls="sidebar" title="Collapse sidebar">⟨</button>
+        </div>
+        <div class="sidebar-actions">
+          <button id="newTask" type="button" class="primary">＋ New task</button>
+          <button id="openSearch" type="button" class="secondary">Search</button>
+        </div>
+        <div class="sidebar-search" id="sidebarSearch" hidden>
+          <label for="historySearch" class="sr-only">Search saved chats and tasks</label>
+          <input id="historySearch" type="search" maxlength="120" placeholder="Search chats and tasks" />
+        </div>
+        <nav aria-label="Workspace" class="side-nav">
+          <a href="#assistant">Assistant</a>
+          <a href="#files">Files</a>
+          <a href="#connections">Connections</a>
+          <a href="#skills">Skills</a>
+          <a href="#codelab">Code lab</a>
+          <a href="#browser">Browser</a>
+          <a href="#settings">Settings</a>
+        </nav>
+        <section class="sidebar-section" aria-labelledby="recentHeading">
+          <h2 id="recentHeading">Recent work</h2>
+          <div id="conversationList" class="side-list"></div>
+          <div id="recentTasks" class="side-list"></div>
+        </section>
+        <section class="sidebar-section" aria-labelledby="toolsHeading">
+          <h2 id="toolsHeading">Workspace tools</h2>
+          <nav aria-label="Tools" class="side-nav compact">
+            <a href="#repo">GitHub</a><a href="#mail">Inbox</a><a href="#compose">Compose</a>
+            <a href="#calendar">Calendar</a><a href="#memory">Memory</a><a href="#media">Audio &amp; video</a>
+            <a href="#team">Team</a><a href="#mcp">MCP tools</a>
+          </nav>
+        </section>
+        <div class="sidebar-footer">
+          <p id="sidebarStatus" role="status">Checking workspace…</p>
           <small id="workspaceMode">PRIVATE WORKSPACE</small>
-          <h1 id="heading" tabindex="-1">Work assistant</h1>
         </div>
-        <span id="zone"></span>
-      </div>
-      <nav aria-label="Workspace">
-        <a href="#assistant">Assistant</a><a href="#repo">GitHub</a
-        ><a href="#mail">Inbox</a><a href="#compose">Compose</a
-        ><a href="#calendar">Calendar</a><a href="#files">Files</a><a href="#memory">Memory</a><a href="#skills">Skills</a><a href="#media">Audio &amp; video</a
-        ><a href="#team">Team</a><a href="#mcp">MCP tools</a
-        ><a href="#browser">Browser</a><a href="#connections">Connections</a>
-      </nav>
-      <div class="grid">
-        <div>
-          <section id="assistant">
-            <h2>What would you like to get done?</h2>
-            <p>
-              Start with a source. Prepare a briefing, then review each action
-              before it leaves your account.
-            </p>
-            <div class="quick">
-              <a href="#mcp"
-                ><b>Prepare a handoff</b
-                ><span>Public GitHub via MCP · no key</span></a
-              >
-              <a href="#connections/nim"
-                ><b>Set up your AI</b
-                ><span id="aiState">Choose a model and key</span></a
-              >
-              <a href="#browser"
-                ><b>Open a provider</b
-                ><span>Sign in or register in a new tab</span></a
-              >
-            </div>
-            <div class="actions">
-              <a href="#repo">Review project activity</a
-              ><a href="#calendar">Find a free time</a
-              ><a href="#mail">Find an email</a>
-            </div>
-            <form id="ask" autocomplete="off">
-              <div class="route">
+      </aside>
+      <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+      <div class="main-column">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button id="menuToggle" type="button" class="icon-button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
+            <h1 id="heading" tabindex="-1">Work assistant</h1>
+          </div>
+          <div class="topbar-right">
+            <div id="activeTools" class="chips" aria-label="Connected accounts and tools"></div>
+            <span id="zone"></span>
+          </div>
+        </header>
+        <div class="workspace-grid">
+          <div class="content-column">
+            <section id="assistant">
+              <div class="conversation-head">
                 <div>
-                  <label for="purpose">Task</label
-                  ><select id="purpose" required></select>
+                  <small id="conversationMode">TEMPORARY CHAT · NOT SAVED</small>
+                  <h2 id="conversationTitle">What would you like to get done?</h2>
                 </div>
-                <div>
-                  <label for="model">NVIDIA model</label
-                  ><select id="model">
-                    <option value="auto">Auto by task</option>
-                    <option value="custom">Other hosted chat model</option>
-                  </select>
+                <div class="actions">
+                  <button id="saveChat" type="button" class="secondary">Save chat</button>
+                  <button id="clearConversation" type="button" class="secondary">Clear chat</button>
                 </div>
               </div>
-              <div id="otherModel" hidden>
-                <label for="customModel">Hosted chat model ID</label
-                ><input
-                  id="customModel"
-                  maxlength="140"
-                  list="modelChoices"
-                /><datalist id="modelChoices"></datalist>
-                <a href="#connections/nim">Load the NVIDIA catalog</a>
+              <div id="conversation" class="conversation" aria-live="polite">
+                <div class="empty-state" id="conversationEmpty">
+                  <h3>Describe the outcome. Review every write.</h3>
+                  <p>Account Desk plans bounded steps, reads sources, cites where each fact came from and asks for approval before any message, note, event or code runs.</p>
+                  <div class="examples" id="exampleChips">
+                    <button type="button" data-example="Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note, then show me exactly what you need me to approve.">Cedar renewal follow-up</button>
+                    <button type="button" data-example="Prepare a handoff for RafalW3bCraft/account-desk">Public project handoff</button>
+                    <button type="button" data-example="Find a free time next week">Find a free time</button>
+                    <button type="button" data-example="Search Gmail for Cedar renewal">Search Gmail</button>
+                  </div>
+                  <p class="hint">No key needed for the public GitHub handoff, Cedar practice workspace, memory, skills, Code lab or browser inspection.</p>
+                </div>
               </div>
-              <p id="routeInfo" role="status">Loading model choices…</p>
-              <label for="prompt">Brief your assistant</label
-              ><textarea
-                id="prompt"
-                rows="5"
-                maxlength="3000"
-                required
-                placeholder="Describe your goal or paste the details you want to share."
-              ></textarea>
-              <p>
-                NVIDIA receives this prompt and task instructions. Remove
-                sensitive details. Earlier replies are only included if you add
-                them. Inference may use credits.
-              </p>
-              <button type="submit" id="startPractice" hidden>Prepare fictional follow-up</button>
-              <button id="askNim" hidden>Ask NVIDIA</button>
-              <a id="addNim" href="#connections/nim">Add NVIDIA key</a>
-              <details>
-                <summary>Use ChatGPT in the browser</summary>
-                <p>
-                  Check this text for private details. Copy it, open ChatGPT and
-                  paste it there if you choose. Nothing is sent automatically.
-                  With the Account Desk app connected in ChatGPT, you can also
-                  request a public repository handoff directly.
-                </p>
-                <button type="button" id="copyBrief" class="secondary">
-                  Copy prompt
-                </button>
-                <a
-                  href="https://chatgpt.com/"
-                  rel="noopener noreferrer"
-                  target="_blank"
-                  >Open ChatGPT ↗</a
-                >
-              </details>
-            </form>
-            <details id="followupPanel" hidden>
-              <summary>Prepare a connected client follow-up</summary>
-              <p>Search your local Gmail and Drive account. Choose the exact thread and proposal, then see two organizer times and editable draft text. No model or write is triggered by reading evidence.</p>
-              <a href="#connections">Check Google connection</a>
-              <form id="followupSearch">
-                <label for="followupMail">Gmail query</label>
-                <input id="followupMail" maxlength="300" required placeholder="Cedar renewal" />
-                <label for="followupDrive">Proposal title prefix</label>
-                <input id="followupDrive" maxlength="160" required placeholder="Cedar renewal" />
-                <button>Search for follow-up evidence</button>
+              <div id="agentStatus" role="status" tabindex="-1"></div>
+              <form id="ask" autocomplete="off" class="composer">
+                <label for="prompt" class="sr-only">Describe your goal</label>
+                <textarea id="prompt" rows="4" maxlength="3000" required placeholder="Describe your goal or paste the details you want to share. Example: Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note."></textarea>
+                <div class="composer-bar">
+                  <button type="submit" id="planTask" value="plan">Plan &amp; act</button>
+                  <button id="startPractice" type="button" hidden>Prepare fictional follow-up</button>
+                  <button id="askNim" type="button" hidden>Ask NVIDIA</button>
+                  <button id="cancelRun" type="button" class="secondary" hidden>Cancel</button>
+                  <button id="retryRun" type="button" class="secondary" hidden>Retry</button>
+                  <button id="editLast" type="button" class="secondary" hidden>Edit prompt</button>
+                  <button id="regenerate" type="button" class="secondary" hidden>Regenerate</button>
+                  <button id="followUp" type="button" class="secondary" hidden>Follow up</button>
+                  <span id="composerStatus" role="status"></span>
+                </div>
+                <details class="model-settings" id="modelSettings">
+                  <summary>Model &amp; routing</summary>
+                  <div class="route">
+                    <div>
+                      <label for="purpose">Task</label><select id="purpose" required></select>
+                    </div>
+                    <div>
+                      <label for="model">NVIDIA model</label>
+                      <select id="model">
+                        <option value="auto">Auto by task</option>
+                        <option value="custom">Other hosted chat model</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div id="otherModel" hidden>
+                    <label for="customModel">Hosted chat model ID</label>
+                    <input id="customModel" maxlength="140" list="modelChoices" /><datalist id="modelChoices"></datalist>
+                    <a href="#connections/nim">Load the NVIDIA catalog</a>
+                  </div>
+                  <p id="routeInfo" role="status">Loading model choices…</p>
+                  <p class="hint">NVIDIA receives the prompt and task instructions only when you choose <b>Ask NVIDIA</b>. Inference may use credits. Planning, source reads and approvals work without a model.</p>
+                </details>
+                <div class="actions composer-links">
+                  <a id="addNim" href="#connections/nim">Add NVIDIA key</a>
+                  <a href="#connections">Connect accounts</a>
+                  <button type="button" id="copyBrief" class="secondary">Copy prompt</button>
+                  <a href="https://chatgpt.com/" rel="noopener noreferrer" target="_blank">Open ChatGPT ↗</a>
+                </div>
               </form>
-              <button id="followupHistory" type="button" class="secondary">Find saved follow-ups</button>
-              <div id="followupSaved"></div>
-              <div id="followupChoices"></div>
-              <div id="followupOutput"></div>
-            </details>
-            <section id="practicePanel" aria-labelledby="practiceHeading" hidden>
-              <h2 id="practiceHeading">Cedar practice workspace</h2>
-              <p>Fictional inbox, files and calendar. No account is connected here. Approved artifacts stay in the local practice database for up to 24 hours.</p>
-              <div class="actions">
-                <button id="practiceExample" type="button" class="secondary">Use Cedar example</button>
-                <button id="practiceRecent" type="button" class="secondary">Find saved practice tasks</button>
-              </div>
-              <p id="practiceStatus" role="status" tabindex="-1"></p>
-              <div id="practiceList"></div>
-              <div id="practiceResult"></div>
+              <details id="followupPanel" hidden>
+                <summary>Prepare a connected client follow-up</summary>
+                <p>Search your local Gmail and Drive account. Choose the exact thread and proposal, then see two organizer times and editable draft text. No model or write is triggered by reading evidence.</p>
+                <a href="#connections">Check Google connection</a>
+                <form id="followupSearch">
+                  <label for="followupMail">Gmail query</label>
+                  <input id="followupMail" maxlength="300" required placeholder="Cedar renewal" />
+                  <label for="followupDrive">Proposal title prefix</label>
+                  <input id="followupDrive" maxlength="160" required placeholder="Cedar renewal" />
+                  <button>Search for follow-up evidence</button>
+                </form>
+                <button id="followupHistory" type="button" class="secondary">Find saved follow-ups</button>
+                <div id="followupSaved"></div>
+                <div id="followupChoices"></div>
+                <div id="followupOutput"></div>
+              </details>
+              <section id="practicePanel" aria-labelledby="practiceHeading" hidden>
+                <h2 id="practiceHeading">Cedar practice workspace</h2>
+                <p>Fictional inbox, files and calendar. No account is connected here. Approved artifacts stay in the local practice database for up to 24 hours.</p>
+                <div class="actions">
+                  <button id="practiceExample" type="button" class="secondary">Use Cedar example</button>
+                  <button id="practiceRecent" type="button" class="secondary">Find saved practice tasks</button>
+                </div>
+                <p id="practiceStatus" role="status" tabindex="-1"></p>
+                <div id="practiceList"></div>
+                <div id="practiceResult"></div>
+              </section>
+              <details id="past">
+                <summary id="pastCount">Assistant history</summary>
+                <p>Last 15 replies in this tab only. Clearing keys, switching credentials, expiry or leaving the page clears history. Clear task &amp; keys before changing clients.</p>
+                <button class="secondary" id="erasePast" hidden>Clear history</button>
+                <div id="pastRows"></div>
+              </details>
             </section>
-            <details id="past">
-              <summary id="pastCount">Assistant history</summary>
-              <p>
-                Last 15 replies in this tab only. Clearing keys, switching
-                credentials, expiry or leaving the page clears history. Clear
-                task &amp; keys before changing clients.
-              </p>
-              <button class="secondary" id="erasePast" hidden>
-                Clear history
-              </button>
-              <div id="pastRows"></div>
-            </details>
-          </section>
-          <section id="repo" hidden>
-            <h2>Recent commits</h2>
-            <form id="activity">
-              <label for="repository">GitHub repository</label
-              ><input
-                id="repository"
-                value="RafalW3bCraft/account-desk"
-                required
-                maxlength="200"
-                spellcheck="false"
-              />
-              <p>
-                Read the five most recent commits visible to your connected
-                GitHub account.
-              </p>
-              <button>Read activity</button>
-            </form>
-          </section>
-          <section id="mail" hidden>
-            <h2>Search Gmail</h2>
-            <form id="search">
-              <label for="query">Search terms or Gmail filters</label
-              ><input
-                id="query"
-                required
-                maxlength="300"
-                placeholder="From, subject or phrase"
-              />
-              <p>
-                Read matching subjects and snippets without changing their read
-                status. The local workspace can open thread text and page
-                through search results. Attachments are listed, not opened.
-              </p>
-              <button>Search inbox</button>
-            </form>
-          </section>
-          <section id="skills" hidden>
-            <h2>Skills</h2>
-            <p>Skills are reviewed manifests, not scripts. Each shows its publisher, version, requested tools, permissions, data destinations and examples. You choose whether to install or enable one.</p>
-            <form id="skillSearch">
-              <label for="skillQuery">Search skills</label>
-              <input id="skillQuery" maxlength="120" placeholder="Name, tool, permission or destination" />
-              <button>Search skills</button>
-            </form>
-            <form id="skillSave">
-              <label for="skillName">Personal template name</label>
-              <input id="skillName" maxlength="100" required />
-              <label for="skillDescription">Description</label>
-              <textarea id="skillDescription" maxlength="600" required></textarea>
-              <label for="skillPermissions">Permissions (comma-separated)</label>
-              <input id="skillPermissions" maxlength="600" placeholder="read:gmail, draft:gmail" />
-              <label for="skillTools">Requested tools (comma-separated)</label>
-              <input id="skillTools" maxlength="600" placeholder="gmail.search, gmail.thread" />
-              <label for="skillDestinations">Data destinations (comma-separated)</label>
-              <input id="skillDestinations" maxlength="600" placeholder="Gmail" />
-              <label for="skillExamples">Example inputs (one per line)</label>
-              <textarea id="skillExamples" maxlength="1200"></textarea>
-              <button>Save personal template</button>
-            </form>
-            <p id="skillStatus" role="status" tabindex="-1"></p>
-            <div id="skillList"></div>
-          </section>
-          <section id="memory" hidden>
-            <h2>Memory</h2>
-            <p>Save only what you want the assistant to reuse. Chats are temporary by default and are not saved here. You choose which entries to preview or add to a prompt.</p>
-            <form id="memorySave">
-              <label for="memoryText">What should be remembered?</label>
-              <textarea id="memoryText" rows="3" maxlength="2000" required placeholder="Example: Cedar prefers Tuesday morning calls."></textarea>
-              <label for="memoryLabel">Label</label>
-              <input id="memoryLabel" maxlength="120" placeholder="Optional label" />
-              <label for="memoryExpiry">Expires</label>
-              <select id="memoryExpiry">
-                <option value="">No expiry</option>
-                <option value="1">1 day</option>
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="365">1 year</option>
-              </select>
-              <button>Save memory</button>
-            </form>
-            <form id="memorySearch">
-              <label for="memoryQuery">Search memory</label>
-              <input id="memoryQuery" maxlength="120" placeholder="Label or text" />
-              <button>Search memory</button>
-            </form>
-            <div class="actions">
-              <button id="memoryExport" type="button" class="secondary">Export memory</button>
-              <button id="memoryClear" type="button" class="secondary">Clear all memory</button>
-            </div>
-            <p id="memoryStatus" role="status" tabindex="-1"></p>
-            <div id="memoryPreview"></div>
-            <div id="memoryList"></div>
-          </section>
-          <section id="files" hidden>
-            <h2>Search files in your Google Workspace</h2>
-            <p>Local read-only access for Google Docs and Sheets. Use a title prefix. Connect your Google account with access to the files you want to read.</p>
-            <a href="#connections">Open Connections</a>
-            <form id="driveSearch">
-              <label for="driveQuery">File name prefix</label>
-              <input id="driveQuery" maxlength="160" required placeholder="Cedar renewal" />
-              <button>Search Drive</button>
-            </form>
-          </section>
-          <section id="compose" hidden>
-            <h2>Write an email</h2>
-            <form id="letter">
-              <label for="to">Recipient</label
-              ><input type="email" id="to" maxlength="254" required />
-              <label for="subject">Subject</label
-              ><input id="subject" maxlength="180" required />
-              <label for="body">Message</label
-              ><textarea
-                rows="8"
-                id="body"
-                maxlength="6000"
-                required
-              ></textarea>
-              <input id="threadId" type="hidden" />
-              <input id="inReplyTo" type="hidden" />
-              <p id="threadContext" hidden></p>
-              <button id="clearThread" type="button" class="secondary" hidden>Clear thread context</button>
-              <p>
-                Check the sender address in the review. Saving a draft and
-                sending a message are separate actions.
-              </p>
-              <button value="draft" class="secondary">Review draft</button>
-              <button id="reviewSend" value="send">Review send</button>
-            </form>
-          </section>
-          <section id="calendar" hidden>
-            <h2>Find a time</h2>
-            <form id="availability">
-              <label for="start">Start looking from</label
-              ><input type="datetime-local" id="start" required />
-              <label class="check"
-                ><input id="any" type="checkbox" />Include evenings and
-                weekends</label
-              >
-              <p>
-                Check the next seven days on your primary calendar. Standard
-                hours are weekdays from 9 am to 5 pm in your device time zone.
-              </p>
-              <button>Find 30-minute slots</button>
-            </form>
-            <div id="slots" class="actions"></div>
-            <form id="reserve">
-              <label for="title">Private event title</label
-              ><input id="title" maxlength="160" required />
-              <p>
-                Check the calendar account and time in the review. Availability
-                is checked again on approval. No guests will be invited.
-              </p>
-              <button>Review event</button>
-            </form>
-          </section>
-          <section id="media" hidden>
-            <h2>Create media</h2>
-            <form id="generate">
-              <label for="copy">Text to speak or video prompt</label
-              ><textarea
-                id="copy"
-                rows="6"
-                maxlength="1000"
-                required
-              ></textarea>
-              <p>
-                ElevenLabs converts text to speech. Runway generates a
-                five-second video. Both use credits.
-              </p>
-              <div class="actions">
-                <a id="setupVoice" href="#connections/eleven"
-                  >Set up ElevenLabs</a
-                >
-                <a id="setupVideo" href="#connections/runway">Set up Runway</a>
-              </div>
-              <button id="reviewVoice" value="voice" hidden>
-                Review speech
-              </button>
-              <button id="reviewVideo" value="video" hidden>
-                Review video
-              </button>
-            </form>
-          </section>
-          <section id="team" hidden>
-            <h2>Team updates</h2>
-            <p id="teamTargets"></p>
-            <div class="actions">
-              <a id="setupSlack" href="#connections/slackKey" hidden
-                >Add Slack token</a
-              >
-              <a id="setupNotion" href="#connections/notionKey" hidden
-                >Add Notion token</a
-              >
-            </div>
-            <div class="actions">
-              <button id="slackRead" hidden>Read Slack</button
-              ><button id="notionRead" hidden>Read Notion</button>
-            </div>
-            <form id="teamForm" hidden>
-              <label for="update">Update</label
-              ><textarea
-                id="update"
-                rows="6"
-                required
-                maxlength="1800"
-              ></textarea>
-              <button id="slackWrite" value="slack" hidden>
-                Review Slack post
-              </button>
-              <button id="notionWrite" value="notion" hidden>
-                Review Notion paragraph
-              </button>
-            </form>
-          </section>
-          <section id="mcp" hidden>
-            <small>BUILT IN · READ ONLY</small>
-            <h2>Public project tools</h2>
-            <p>
-              Read current GitHub activity through Account Desk’s MCP server. No
-              API key is needed. If GitHub limits public reads, the hosted
-              workspace can use your GitHub connection to read verified public
-              repositories.
-            </p>
-            <form id="basicTools">
-              <label for="publicRepo">Public GitHub repository</label>
-              <input
-                id="publicRepo"
-                value="RafalW3bCraft/account-desk"
-                maxlength="140"
-                required
-                spellcheck="false"
-              />
-              <button value="project_handoff">Prepare handoff</button>
-              <button value="open_issues" class="secondary">
-                Prioritize issues
-              </button>
-            </form>
-            <p id="builtinState" role="status"></p>
-            <hr />
-            <details>
-              <summary>Explore the Wellknown directory</summary>
-              <p>
-                Read public statistics or search for a capability. Only the
-                search terms you enter here go to wellknown.network. No keys are
-                sent. Verify listings independently before connecting another
-                service.
-              </p>
-              <button id="directoryStats" type="button" class="secondary">
-                Read directory statistics
-              </button>
-              <form id="directory">
-                <label for="capability">Public capability search</label>
-                <input
-                  id="capability"
-                  maxlength="120"
-                  required
-                  autocomplete="off"
-                />
-                <button>Search Wellknown</button>
+            <section id="repo" hidden>
+              <h2>Recent commits</h2>
+              <form id="activity">
+                <label for="repository">GitHub repository</label>
+                <input id="repository" value="RafalW3bCraft/account-desk" required maxlength="200" spellcheck="false" />
+                <p>Read the five most recent commits visible to your connected GitHub account.</p>
+                <button>Read activity</button>
               </form>
-            </details>
-            <hr />
-            <h2>Remote MCP servers</h2>
-            <div id="remoteChooser" hidden>
-              <label for="mcpSelection">Configured server</label>
-              <select id="mcpSelection"></select>
-              <button id="mcpEnable" type="button" class="secondary">Enable server</button>
-              <button id="mcpDisconnect" type="button" class="secondary">Forget this tab’s token and reviews</button>
-            </div>
-            <p id="endpoint"></p>
-            <p id="remoteHelp"></p>
-            <a id="remoteSetup" href="#connections/token">Manage access</a>
-            <button id="discover" hidden>Discover remote tools</button>
-            <form id="toolForm" hidden>
-              <label for="tool">Tool</label
-              ><select id="tool"></select>
+            </section>
+            <section id="mail" hidden>
+              <h2>Search Gmail</h2>
+              <form id="search">
+                <label for="query">Search terms or Gmail filters</label>
+                <input id="query" required maxlength="300" placeholder="From, subject or phrase" />
+                <p>Read matching subjects and snippets without changing their read status. The local workspace can open thread text, download attachments with explicit controls and page through search results.</p>
+                <button>Search inbox</button>
+              </form>
+              <div class="actions">
+                <button id="draftList" type="button" class="secondary">Reopen saved drafts</button>
+              </div>
+              <div id="draftResults"></div>
+            </section>
+            <section id="compose" hidden>
+              <h2>Write an email</h2>
+              <form id="letter">
+                <label for="to">Recipient</label><input type="email" id="to" maxlength="254" required />
+                <label for="subject">Subject</label><input id="subject" maxlength="180" required />
+                <label for="body">Message</label><textarea rows="8" id="body" maxlength="6000" required></textarea>
+                <input id="threadId" type="hidden" />
+                <input id="inReplyTo" type="hidden" />
+                <input id="draftId" type="hidden" />
+                <input id="draftHash" type="hidden" />
+                <p id="threadContext" hidden></p>
+                <p id="draftContext" hidden></p>
+                <button id="clearThread" type="button" class="secondary" hidden>Clear thread context</button>
+                <button id="clearDraft" type="button" class="secondary" hidden>Clear draft context</button>
+                <p>Check the sender address in the review. Saving a draft, updating a draft, sending and deleting are separate reviewed actions.</p>
+                <button value="draft" class="secondary">Review draft</button>
+                <button id="reviewSend" value="send">Review send</button>
+                <button id="reviewDraftUpdate" type="button" class="secondary" hidden>Review draft update</button>
+                <button id="reviewDraftSend" type="button" class="secondary" hidden>Review send saved draft</button>
+                <button id="reviewDraftDelete" type="button" class="secondary" hidden>Review delete draft</button>
+              </form>
+            </section>
+            <section id="calendar" hidden>
+              <h2>Find a time</h2>
+              <form id="availability">
+                <label for="start">Start looking from</label><input type="datetime-local" id="start" required />
+                <label class="check"><input id="any" type="checkbox" />Include evenings and weekends</label>
+                <p>Check the next seven days on your primary calendar. Standard hours are weekdays from 9 am to 5 pm in your device time zone.</p>
+                <button>Find 30-minute slots</button>
+              </form>
+              <div id="slots" class="actions"></div>
+              <form id="reserve">
+                <label for="title">Private event title</label><input id="title" maxlength="160" required />
+                <p>Check the calendar account and time in the review. Availability is checked again on approval. No guests will be invited.</p>
+                <button>Review event</button>
+              </form>
               <details>
-                <summary>Input schema</summary>
-                <pre id="schema"></pre>
+                <summary>Change an event created here</summary>
+                <form id="eventChange">
+                  <label for="eventId">Event ID from a confirmed receipt</label>
+                  <input id="eventId" maxlength="200" required placeholder="Select an event from Activity receipts" />
+                  <label for="eventTitle">New title</label>
+                  <input id="eventTitle" maxlength="160" />
+                  <label for="eventStart">New start (local)</label>
+                  <input id="eventStart" type="datetime-local" />
+                  <div class="actions">
+                    <button type="submit" value="update">Review event update</button>
+                    <button type="submit" value="delete" class="secondary">Review event cancel</button>
+                  </div>
+                </form>
               </details>
-              <label for="args">JSON arguments</label
-              ><textarea id="args" rows="5">{}</textarea>
-              <p>
-                Tools can change external accounts. Check all arguments before
-                approving. Never put secrets in arguments.
-              </p>
-              <button>Review tool call</button>
-            </form>
-          </section>
-          <section id="browser" hidden>
-            <h2>Open a trusted provider</h2>
-            <p>
-              Pick the account for this task on the provider’s own page. Keep
-              passwords, codes, consent and registration there. Opening a tab
-              grants no access to Account Desk.
-            </p>
-            <div class="actions" id="providers">
-              <a
-                target="_blank"
-                rel="noreferrer"
-                href="https://accounts.google.com/"
-                >Google account</a
-              ><a
-                target="_blank"
-                rel="noreferrer"
-                href="https://github.com/login"
-                >GitHub sign-in</a
-              ><a
-                target="_blank"
-                rel="noreferrer"
-                href="https://github.com/signup"
-                >Register on GitHub</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://accounts.google.com/signup"
-                >Register on Google</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://chatgpt.com/"
-                >ChatGPT</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://build.nvidia.com/"
-                >NVIDIA Build</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://elevenlabs.io/app/"
-                >ElevenLabs</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://dev.runwayml.com/"
-                >Runway</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://slack.com/signin"
-                >Slack</a
-              >
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href="https://www.notion.so/login"
-                >Notion</a
-              >
-            </div>
-            <div class="actions" id="links"></div>
-            <p id="browserStatus" role="status">
-              Return here after signing in. Then use Connections to choose a
-              provider and check access.
-            </p>
-            <div class="actions">
-              <a href="#connections">Continue setup</a
-              ><a href="#mail">Find verification mail</a
-              ><a href="#assistant">Resume task</a>
-            </div>
-          </section>
-          <section id="connections" hidden>
-            <h2>Account access</h2>
-            <p id="accountInfo">
-              Use your signed-in connections. Access is checked on each request.
-            </p>
-            <div class="actions">
-              <a
-                id="signin"
-                target="_top"
-                href="/signin-with-chatgpt?return_to=%2F%23connections"
-                >Sign in with ChatGPT</a
-              >
-              <a href="#browser">Open provider sign-in</a>
-            </div>
-            <div class="actions">
-              <button id="checkGmail" type="button">Check Gmail sender</button>
-              <button id="checkCalendar" type="button">
-                Check primary calendar
-              </button>
-            </div>
-            <p>
-              Each check reads the account identity without opening messages or
-              events. Review the account again before you approve a draft, send
-              or booking.
-            </p>
-            <div id="accessRows" aria-live="polite"></div>
-            <hr />
-            <h2>Provider keys</h2>
-            <p>
-              Each key stays in this tab and is sent through the private server
-              only for its own requests. Keys clear after 30 minutes or when you
-              leave. No browser storage is used.
-            </p>
-            <form id="credentials" autocomplete="off">
-              <button value="save">Apply settings</button>
-              <button id="clear" type="button" class="secondary">
-                Clear keys &amp; assistant history
-              </button>
-              <div id="localTokens" hidden>
-                <label for="githubToken">GitHub read token for this tab</label>
-                <input
-                  id="githubToken"
-                  type="password"
-                  maxlength="3000"
-                  autocomplete="new-password"
-                />
-                <label for="googleToken"
-                  >Google OAuth access token for this tab</label
-                >
-                <input
-                  id="googleToken"
-                  type="password"
-                  maxlength="3000"
-                  autocomplete="new-password"
-                />
-                <p>
-                  Local workspace only. Use a short-lived OAuth access token
-                  with only the scopes needed. Never enter a password, refresh
-                  token or one-time code. Tab tokens override server settings
-                  until cleared.
-                </p>
-                <button value="save">Apply local access</button>
+            </section>
+            <section id="files" hidden>
+              <h2>Search files in your Google Workspace</h2>
+              <p>Local read-only access for Google Docs and Sheets. Use a title prefix. Connect your Google account with access to the files you want to read.</p>
+              <a href="#connections">Open Connections</a>
+              <form id="driveSearch">
+                <label for="driveQuery">File name prefix</label>
+                <input id="driveQuery" maxlength="160" required placeholder="Cedar renewal" />
+                <button>Search Drive</button>
+              </form>
+              <details>
+                <summary>Create a Google Doc</summary>
+                <form id="driveCreate">
+                  <label for="newDocTitle">Document title</label>
+                  <input id="newDocTitle" maxlength="200" required placeholder="Cedar meeting notes" />
+                  <label for="newDocText">Starter text (optional)</label>
+                  <textarea id="newDocText" rows="4" maxlength="6000"></textarea>
+                  <button>Review document creation</button>
+                </form>
+              </details>
+            </section>
+            <section id="memory" hidden>
+              <h2>Memory</h2>
+              <p>Save only what you want the assistant to reuse. Chats are temporary by default and are not saved here. You choose which entries to preview or add to a prompt.</p>
+              <form id="memorySave">
+                <label for="memoryText">What should be remembered?</label>
+                <textarea id="memoryText" rows="3" maxlength="2000" required placeholder="Example: Cedar prefers Tuesday morning calls."></textarea>
+                <label for="memoryLabel">Label</label><input id="memoryLabel" maxlength="120" placeholder="Optional label" />
+                <label for="memoryExpiry">Expires</label>
+                <select id="memoryExpiry">
+                  <option value="">No expiry</option><option value="1">1 day</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option>
+                </select>
+                <button>Save memory</button>
+              </form>
+              <form id="memorySearch">
+                <label for="memoryQuery">Search memory</label><input id="memoryQuery" maxlength="120" placeholder="Label or text" />
+                <button>Search memory</button>
+              </form>
+              <div class="actions">
+                <button id="memoryExport" type="button" class="secondary">Export memory</button>
+                <button id="memoryClear" type="button" class="secondary">Clear all memory</button>
+              </div>
+              <p id="memoryStatus" role="status" tabindex="-1"></p>
+              <div id="memoryPreview"></div>
+              <div id="memoryList"></div>
+            </section>
+            <section id="skills" hidden>
+              <h2>Skills</h2>
+              <p>Skills are reviewed manifests, not scripts. Each shows its publisher, version, requested tools, permissions, data destinations and examples. You choose whether to install or enable one.</p>
+              <form id="skillSearch">
+                <label for="skillQuery">Search skills</label>
+                <input id="skillQuery" maxlength="120" placeholder="Name, tool, permission or destination" />
+                <button>Search skills</button>
+              </form>
+              <form id="skillSave">
+                <label for="skillName">Personal template name</label><input id="skillName" maxlength="100" required />
+                <label for="skillDescription">Description</label><textarea id="skillDescription" maxlength="600" required></textarea>
+                <label for="skillPermissions">Permissions (comma-separated)</label><input id="skillPermissions" maxlength="600" placeholder="read:gmail, draft:gmail" />
+                <label for="skillTools">Requested tools (comma-separated)</label><input id="skillTools" maxlength="600" placeholder="gmail.search, gmail.thread" />
+                <label for="skillDestinations">Data destinations (comma-separated)</label><input id="skillDestinations" maxlength="600" placeholder="Gmail" />
+                <label for="skillExamples">Example inputs (one per line)</label><textarea id="skillExamples" maxlength="1200"></textarea>
+                <button>Save personal template</button>
+              </form>
+              <details>
+                <summary>Import a reviewed manifest (data only)</summary>
+                <form id="skillImport">
+                  <label for="skillManifest">Manifest JSON</label>
+                  <textarea id="skillManifest" rows="6" maxlength="4000" placeholder='{"name":"Weekly review","description":"...","permissions":["read:gmail"],"tools":["gmail.search"],"destinations":["Gmail"],"examples":["Review this week"]}'></textarea>
+                  <p>Only name, description, permissions, tools, destinations and examples are accepted. Script fields are rejected and nothing is executed.</p>
+                  <button>Import manifest as data</button>
+                </form>
+              </details>
+              <p id="skillStatus" role="status" tabindex="-1"></p>
+              <div id="skillList"></div>
+            </section>
+            <section id="media" hidden>
+              <h2>Create media</h2>
+              <form id="generate">
+                <label for="copy">Text to speak or video prompt</label>
+                <textarea id="copy" rows="6" maxlength="1000" required></textarea>
+                <p>ElevenLabs converts text to speech. Runway generates a five-second video. Both use credits.</p>
+                <div class="actions">
+                  <a id="setupVoice" href="#connections/eleven">Set up ElevenLabs</a>
+                  <a id="setupVideo" href="#connections/runway">Set up Runway</a>
+                </div>
+                <button id="reviewVoice" value="voice" hidden>Review speech</button>
+                <button id="reviewVideo" value="video" hidden>Review video</button>
+              </form>
+            </section>
+            <section id="team" hidden>
+              <h2>Team updates</h2>
+              <p id="teamTargets"></p>
+              <div class="actions">
+                <a id="setupSlack" href="#connections/slackKey" hidden>Add Slack token</a>
+                <a id="setupNotion" href="#connections/notionKey" hidden>Add Notion token</a>
+              </div>
+              <div class="actions">
+                <button id="slackRead" hidden>Read Slack</button><button id="notionRead" hidden>Read Notion</button>
+              </div>
+              <form id="teamForm" hidden>
+                <label for="update">Update</label><textarea id="update" rows="6" required maxlength="1800"></textarea>
+                <button id="slackWrite" value="slack" hidden>Review Slack post</button>
+                <button id="notionWrite" value="notion" hidden>Review Notion paragraph</button>
+              </form>
+            </section>
+            <section id="mcp" hidden>
+              <small>BUILT IN · READ ONLY</small>
+              <h2>Public project tools</h2>
+              <p>Read current GitHub activity through Account Desk’s MCP server. No API key is needed. If GitHub limits public reads, the hosted workspace can use your GitHub connection to read verified public repositories.</p>
+              <form id="basicTools">
+                <label for="publicRepo">Public GitHub repository</label>
+                <input id="publicRepo" value="RafalW3bCraft/account-desk" maxlength="140" required spellcheck="false" />
+                <button value="project_handoff">Prepare handoff</button>
+                <button value="open_issues" class="secondary">Prioritize issues</button>
+              </form>
+              <p id="builtinState" role="status"></p>
+              <hr />
+              <details>
+                <summary>Explore the Wellknown directory</summary>
+                <p>Read public statistics or search for a capability. Only the search terms you enter here go to wellknown.network. No keys are sent. Verify listings independently before connecting another service.</p>
+                <button id="directoryStats" type="button" class="secondary">Read directory statistics</button>
+                <form id="directory">
+                  <label for="capability">Public capability search</label>
+                  <input id="capability" maxlength="120" required autocomplete="off" />
+                  <button>Search Wellknown</button>
+                </form>
+              </details>
+              <hr />
+              <h2>Remote MCP servers</h2>
+              <div id="remoteChooser" hidden>
+                <label for="mcpSelection">Configured server</label>
+                <select id="mcpSelection"></select>
+                <button id="mcpEnable" type="button" class="secondary">Enable server</button>
+                <button id="mcpDisconnect" type="button" class="secondary">Forget this tab’s token and reviews</button>
+              </div>
+              <p id="endpoint"></p>
+              <p id="remoteHelp"></p>
+              <a id="remoteSetup" href="#connections/token">Manage access</a>
+              <button id="discover" hidden>Discover remote tools</button>
+              <details>
+                <summary>Add or edit a named MCP server</summary>
+                <form id="mcpServerForm">
+                  <label for="mcpServerName">Server name</label>
+                  <input id="mcpServerName" maxlength="80" required placeholder="Project tools" />
+                  <label for="mcpServerUrl">HTTPS endpoint (no credentials, query or fragment)</label>
+                  <input id="mcpServerUrl" maxlength="500" required spellcheck="false" placeholder="https://mcp.example.test/rpc" />
+                  <label for="mcpServerTools">Approved tools (comma-separated)</label>
+                  <input id="mcpServerTools" maxlength="2000" required placeholder="prepare, open_issues" />
+                  <label for="mcpServerProtocol">Protocol</label>
+                  <select id="mcpServerProtocol"><option value="legacy">Legacy handshake</option><option value="2026-07-28">2026-07-28 stateless</option></select>
+                  <label class="check"><input id="mcpServerToken" type="checkbox" />Requires a scoped token in Connections</label>
+                  <input id="mcpServerEditId" type="hidden" />
+                  <div class="actions">
+                    <button>Save named server</button>
+                    <button id="mcpServerReset" type="button" class="secondary">Cancel edit</button>
+                  </div>
+                </form>
+                <div id="mcpServerList"></div>
+              </details>
+              <form id="toolForm" hidden>
+                <label for="tool">Tool</label><select id="tool"></select>
+                <details><summary>Input schema</summary><pre id="schema"></pre></details>
+                <label for="args">JSON arguments</label><textarea id="args" rows="5">{}</textarea>
+                <p>Tools can change external accounts. Check all arguments before approving. Never put secrets in arguments.</p>
+                <button>Review tool call</button>
+              </form>
+            </section>
+            <section id="browser" hidden>
+              <h2>Open a trusted provider</h2>
+              <p>Pick the account for this task on the provider’s own page. Keep passwords, codes, consent and registration there. Opening a tab grants no access to Account Desk.</p>
+              <div class="actions" id="providers">
+                <a target="_blank" rel="noreferrer" href="https://accounts.google.com/">Google account</a>
+                <a target="_blank" rel="noreferrer" href="https://github.com/login">GitHub sign-in</a>
+                <a target="_blank" rel="noreferrer" href="https://github.com/signup">Register on GitHub</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://accounts.google.com/signup">Register on Google</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://chatgpt.com/">ChatGPT</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://build.nvidia.com/">NVIDIA Build</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://elevenlabs.io/app/">ElevenLabs</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://dev.runwayml.com/">Runway</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://slack.com/signin">Slack</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://www.notion.so/login">Notion</a>
+              </div>
+              <div class="actions" id="links"></div>
+              <p id="browserStatus" role="status">Return here after signing in. Then use Connections to choose a provider and check access.</p>
+              <div class="actions">
+                <a href="#connections">Continue setup</a><a href="#mail">Find verification mail</a><a href="#assistant">Resume task</a>
+              </div>
+              <hr />
+              <h2>Isolated browser runner <small>LOCAL ONLY · READ-ONLY DEFAULT</small></h2>
+              <p>Open an allowlisted page in an isolated browser with no imported cookies. Consequential controls, passwords, popups, downloads and cross-origin requests are blocked. Clicks and fills need review.</p>
+              <p id="browserRunnerStatus" role="status"></p>
+              <form id="browserOpen">
+                <label for="browserUrl">Page URL</label>
+                <input id="browserUrl" maxlength="500" required spellcheck="false" placeholder="https://example.com/" />
+                <label class="check"><input id="browserHeaded" type="checkbox" />Visible window (manual sign-in takeover)</label>
+                <button>Open isolated page</button>
+              </form>
+              <div id="browserSession"></div>
+              <div id="browserHistory"></div>
+            </section>
+            <section id="codelab" hidden>
+              <h2>Code lab <small>LOCAL ONLY · NETWORK-ISOLATED</small></h2>
+              <p>Run Python or JavaScript in a fresh bubblewrap sandbox with no network, no host mounts, a cleared environment and bounded time, memory and output. Never available in the hosted build.</p>
+              <p id="codelabStatus" role="status"></p>
+              <form id="codelabForm">
+                <label for="codelabLanguage">Language</label>
+                <select id="codelabLanguage"><option value="javascript">JavaScript (Node)</option><option value="python">Python 3</option></select>
+                <label for="codelabCode">Code</label>
+                <textarea id="codelabCode" rows="10" maxlength="20000" required spellcheck="false" placeholder="console.log('Hello from Account Desk')"></textarea>
+                <label for="codelabStdin">Standard input</label>
+                <textarea id="codelabStdin" rows="2" maxlength="4000"></textarea>
+                <label for="codelabFiles">Input files (JSON array of {name, content}, optional)</label>
+                <textarea id="codelabFiles" rows="2" maxlength="8000" placeholder='[{"name":"data.txt","content":"hello"}]'></textarea>
+                <div class="actions">
+                  <button>Run code</button>
+                  <button id="codelabPreview" type="button" class="secondary">Preview diff</button>
+                  <button id="codelabCancel" type="button" class="secondary">Cancel run</button>
+                  <button id="codelabClose" type="button" class="secondary">Close session</button>
+                </div>
+              </form>
+              <div id="codelabResult"></div>
+            </section>
+            <section id="settings" hidden>
+              <h2>Settings</h2>
+              <p>Account Desk keeps chats temporary by default. Only saved chats, explicit memory, skills, agent tasks and receipts are stored in the local database. Provider keys stay in tab memory.</p>
+              <h3>Storage and privacy</h3>
+              <div class="actions">
+                <button id="settingsClearConversations" type="button" class="secondary">Delete saved chats</button>
+                <button id="settingsRefreshAudit" type="button" class="secondary">Refresh audit log</button>
+                <button id="settingsExportAudit" type="button" class="secondary">Export audit log</button>
+              </div>
+              <p id="settingsStatus" role="status" tabindex="-1"></p>
+              <h3>Audit log</h3>
+              <p>Bounded owner-scoped events. No prompts, message bodies or credentials are recorded.</p>
+              <div id="auditList"></div>
+              <h3>Connected tools</h3>
+              <div id="toolRegistry"></div>
+              <h3>Agent tasks</h3>
+              <div id="taskList"></div>
+            </section>
+            <section id="connections" hidden>
+              <h2>Account access</h2>
+              <p id="accountInfo">Use your signed-in connections. Access is checked on each request.</p>
+              <div class="actions">
+                <a id="signin" target="_top" href="/signin-with-chatgpt?return_to=%2F%23connections">Sign in with ChatGPT</a>
+                <a href="#browser">Open provider sign-in</a>
+              </div>
+              <div id="oauthPanel" hidden>
+                <h3>Google sign-in (OAuth with PKCE)</h3>
+                <p id="oauthStatus"></p>
+                <div class="actions">
+                  <a id="oauthConnect" href="/oauth/google/start">Connect Google account</a>
+                  <button id="oauthDisconnect" type="button" class="secondary" hidden>Disconnect and revoke</button>
+                </div>
+                <p class="hint">Tokens are stored in a private local file (mode 0600), never in SQLite or browser storage. Scopes are limited to Gmail read/compose/send, Drive read/file, Docs, Sheets and Calendar read/events.</p>
+              </div>
+              <div class="actions">
+                <button id="checkGmail" type="button">Check Gmail sender</button>
+                <button id="checkCalendar" type="button">Check primary calendar</button>
+              </div>
+              <p>Each check reads the account identity without opening messages or events. Review the account again before you approve a draft, send or booking.</p>
+              <div id="accessRows" aria-live="polite"></div>
+              <div id="connectorRows"></div>
+              <hr />
+              <h2>Provider keys</h2>
+              <p>Each key stays in this tab and is sent through the private server only for its own requests. Keys clear after 30 minutes or when you leave. No browser storage is used.</p>
+              <form id="credentials" autocomplete="off">
+                <button value="save">Apply settings</button>
+                <button id="clear" type="button" class="secondary">Clear keys &amp; assistant history</button>
+                <div id="localTokens" hidden>
+                  <label for="githubToken">GitHub read token for this tab</label>
+                  <input id="githubToken" type="password" maxlength="3000" autocomplete="new-password" />
+                  <label for="googleToken">Google OAuth access token for this tab</label>
+                  <input id="googleToken" type="password" maxlength="3000" autocomplete="new-password" />
+                  <p>Local workspace only. Use a short-lived OAuth access token with only the scopes needed. Never enter a password, refresh token or one-time code. Tab tokens override server settings until cleared.</p>
+                  <button value="save">Apply local access</button>
+                  <hr />
+                </div>
+                <label for="nim">NVIDIA NIM API key</label><input id="nim" type="password" autocomplete="new-password" maxlength="3000" />
+                <p id="nimStatus" role="status"></p>
+                <button value="save">Apply keys to this tab</button>
+                <button value="models" class="secondary">Apply keys &amp; list models</button>
+                <p id="modelInfo">The public catalog needs no key. Choose a model in Assistant. Listing models does not start inference.</p>
+                <a href="#assistant">Go to assistant</a>
                 <hr />
-              </div>
-              <label for="nim">NVIDIA NIM API key</label
-              ><input
-                id="nim"
-                type="password"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
-              <p id="nimStatus" role="status"></p>
-              <button value="save">Apply keys to this tab</button>
-              <button value="models" class="secondary">
-                Apply keys &amp; list models
-              </button>
-              <p id="modelInfo">
-                The public catalog needs no key. Choose a model in Assistant.
-                Listing models does not start inference.
-              </p>
-              <a href="#assistant">Go to assistant</a>
+                <label for="eleven">ElevenLabs API key</label><input id="eleven" type="password" autocomplete="new-password" maxlength="3000" />
+                <label for="voice">Voice ID</label><input id="voice" maxlength="100" list="voiceChoices" /><datalist id="voiceChoices"></datalist>
+                <button value="voices" class="secondary">Apply keys &amp; find voices</button>
+                <p id="voiceInfo">Type a voice ID or use the first 50 voices returned by ElevenLabs.</p>
+                <label for="runway">Runway API key</label><input id="runway" type="password" autocomplete="new-password" maxlength="3000" />
+                <button value="runwayAccount" class="secondary">Apply keys &amp; read balance</button>
+                <p id="balanceInfo">Check your Runway account without starting a job.</p>
+                <a href="#media">Go to audio &amp; video</a>
+                <hr />
+                <div id="slackSetup" hidden>
+                  <label for="slackKey">Slack bot token</label><input type="password" id="slackKey" autocomplete="new-password" maxlength="3000" />
+                </div>
+                <div id="notionSetup" hidden>
+                  <label for="notionKey">Notion integration token</label><input type="password" id="notionKey" autocomplete="new-password" maxlength="3000" />
+                </div>
+                <p id="teamInfo"></p>
+                <a href="#team">Go to team updates</a>
+                <hr />
+                <div id="remoteCredentials" hidden>
+                  <label id="tokenLabel" for="token">MCP bearer token, if required</label><input id="token" type="password" autocomplete="new-password" maxlength="3000" />
+                </div>
+                <p id="remoteInfo"></p>
+                <p id="tokenStatus" role="status"></p>
+                <a href="#mcp">Go to MCP tools</a>
+                <p>Blank fields keep existing keys. A provider must accept a request before access is confirmed.</p>
+                <button value="save">Apply settings</button>
+              </form>
+            </section>
+            <div id="notice" role="alert" tabindex="-1"></div>
+            <section id="output" hidden tabindex="-1" aria-live="polite"></section>
+            <section id="approval" hidden tabindex="-1">
+              <small>REVIEW BEFORE APPROVING</small>
+              <h2 id="confirmTitle"></h2>
+              <pre id="preview"></pre>
+              <p>Approval expires in five minutes. Confirm the destination and content carefully.</p>
+              <button id="approve"></button>
+              <button class="secondary" id="cancel">Cancel</button>
+            </section>
+          </div>
+          <aside class="inspector">
+            <section class="summary">
+              <h2>Workspace access</h2>
+              <p id="status">Checking your session…</p>
+              <a href="#connections">Manage connections</a>
               <hr />
-              <label for="eleven">ElevenLabs API key</label
-              ><input
-                id="eleven"
-                type="password"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
-              <label for="voice">Voice ID</label
-              ><input id="voice" maxlength="100" list="voiceChoices" />
-              <datalist id="voiceChoices"></datalist>
-              <button value="voices" class="secondary">
-                Apply keys &amp; find voices
-              </button>
-              <p id="voiceInfo">
-                Type a voice ID or use the first 50 voices returned by
-                ElevenLabs.
-              </p>
-              <label for="runway">Runway API key</label
-              ><input
-                id="runway"
-                type="password"
-                autocomplete="new-password"
-                maxlength="3000"
-              />
-              <button value="runwayAccount" class="secondary">
-                Apply keys &amp; read balance
-              </button>
-              <p id="balanceInfo">
-                Check your Runway account without starting a job.
-              </p>
-              <a href="#media">Go to audio &amp; video</a>
-              <hr />
-              <div id="slackSetup" hidden>
-                <label for="slackKey">Slack bot token</label
-                ><input
-                  type="password"
-                  id="slackKey"
-                  autocomplete="new-password"
-                  maxlength="3000"
-                />
-              </div>
-              <div id="notionSetup" hidden>
-                <label for="notionKey">Notion integration token</label
-                ><input
-                  type="password"
-                  id="notionKey"
-                  autocomplete="new-password"
-                  maxlength="3000"
-                />
-              </div>
-              <p id="teamInfo"></p>
-              <a href="#team">Go to team updates</a>
-              <hr />
-              <div id="remoteCredentials" hidden>
-                <label id="tokenLabel" for="token"
-                  >MCP bearer token, if required</label
-                ><input
-                  id="token"
-                  type="password"
-                  autocomplete="new-password"
-                  maxlength="3000"
-                />
-              </div>
-              <p id="remoteInfo"></p>
-              <p id="tokenStatus" role="status"></p>
-              <a href="#mcp">Go to MCP tools</a>
-              <p>
-                Blank fields keep existing keys. A provider must accept a
-                request before access is confirmed.
-              </p>
-              <button value="save">Apply settings</button>
-            </form>
-          </section>
-          <div id="notice" role="alert" tabindex="-1"></div>
-          <section
-            id="output"
-            hidden
-            tabindex="-1"
-            aria-live="polite"
-          ></section>
-          <section id="approval" hidden tabindex="-1">
-            <small>REVIEW BEFORE APPROVING</small>
-            <h2 id="confirmTitle"></h2>
-            <pre id="preview"></pre>
-            <p>
-              Approval expires in five minutes. Confirm the destination and
-              content carefully.
-            </p>
-            <button id="approve"></button>
-            <button class="secondary" id="cancel">Cancel</button>
-          </section>
+              <h2>Current task</h2>
+              <p id="taskState">This tab holds one task at a time. Clear it before switching clients.</p>
+              <ol id="taskSteps" hidden></ol>
+              <button class="secondary" id="endTask">Clear task &amp; keys</button>
+            </section>
+            <section>
+              <h2>Activity receipts</h2>
+              <p>Confirmed actions and unresolved attempts appear here. Check the provider before repeating any work.</p>
+              <button id="reload" class="secondary">Refresh receipts</button>
+              <p id="unresolved" role="status"></p>
+              <label class="check"><input type="checkbox" id="onlyOpen" /> Show unresolved only</label>
+              <div id="history"></div>
+              <button id="more" type="button" hidden class="secondary">Older receipts</button>
+            </section>
+          </aside>
         </div>
-        <aside>
-          <section class="summary">
-            <h2>Workspace access</h2>
-            <p id="status">Checking your session…</p>
-            <a href="#connections">Manage connections</a>
-            <hr />
-            <h2>Current task</h2>
-            <p id="taskState">
-              This tab holds one task at a time. Clear it before switching
-              clients.
-            </p>
-            <ol id="taskSteps" hidden></ol>
-            <button class="secondary" id="endTask">
-              Clear task &amp; keys
-            </button>
-          </section>
-          <section>
-            <h2>Activity receipts</h2>
-            <p>
-              Confirmed actions and unresolved attempts appear here. Check the
-              provider before repeating any work.
-            </p>
-            <button id="reload" class="secondary">Refresh receipts</button>
-            <p id="unresolved" role="status"></p>
-            <label class="check"
-              ><input type="checkbox" id="onlyOpen" /> Show unresolved
-              only</label
-            >
-            <div id="history"></div>
-            <button id="more" type="button" hidden class="secondary">
-              Older receipts
-            </button>
-          </section>
-        </aside>
       </div>
-    </main>
+    </div>
   </body>
 </html>

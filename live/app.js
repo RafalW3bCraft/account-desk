@@ -12,7 +12,9 @@ const pages = {
   media: "Audio & video",
   team: "Team updates",
   mcp: "MCP tools",
-  browser: "Browser access",
+  browser: "Browser & automation",
+  codelab: "Code lab",
+  settings: "Settings",
   connections: "Connections",
 };
 const kinds = {
@@ -27,6 +29,13 @@ const kinds = {
   docNote: "Append note to Google Doc",
   sheetRow: "Append row to Google Sheet",
   sheetUpdate: "Replace reviewed Sheet cells",
+  draftUpdate: "Update saved Gmail draft",
+  draftDelete: "Delete saved Gmail draft",
+  draftSend: "Send saved Gmail draft",
+  eventUpdate: "Update private event",
+  eventDelete: "Cancel private event",
+  driveCreate: "Create Google Doc",
+  docsReplace: "Replace text in Google Doc",
 };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const when = (iso) =>
@@ -56,6 +65,13 @@ let keys = {},
 function add(parent, tag, text) {
   const node = document.createElement(tag);
   node.textContent = text;
+  parent.append(node);
+  return node;
+}
+function addClass(parent, tag, className, text = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
   parent.append(node);
   return node;
 }
@@ -116,6 +132,13 @@ function navigate() {
   }
   $("heading").textContent = pages[page];
   reset();
+  closeSidebar(true);
+  if (page === "memory") void loadMemory().catch((error) => memoryStatus(error.message));
+  if (page === "skills") void loadSkills().catch((error) => skillStatus(error.message));
+  if (page === "settings") void loadSettings().catch((error) => settingsStatus(error.message));
+  if (page === "codelab") void loadCodelabStatus().catch(() => {});
+  if (page === "browser") void loadBrowserStatus().catch(() => {});
+  if (page === "connections") void loadConnectors().catch(() => {});
   $("heading").focus({ preventScroll: true });
   window.scrollTo(0, 0);
   focusSetup();
@@ -248,11 +271,21 @@ function refreshKeys() {
         Object.keys(keys).join(", ") +
         "."
       : "No provider keys in this tab.");
+  if (access) {
+    const connected = [];
+    if (access.google || access.oauth?.connected) connected.push("Google");
+    if (access.github) connected.push("GitHub");
+    if (access.slack) connected.push("Slack");
+    if (access.notion) connected.push("Notion");
+    if (access.mcpServers?.some((server) => server.enabled)) connected.push("MCP");
+    $("sidebarStatus").textContent = (access.practice ? "Practice workspace · " : "Local workspace · ") + (connected.length ? connected.join(" · ") : "No accounts connected");
+  }
   $("askNim").hidden = !keys.NVIDIA;
   $("addNim").hidden = Boolean(keys.NVIDIA);
-  $("aiState").textContent = keys.NVIDIA
-    ? "NVIDIA key in this tab"
-    : "Choose a model and key";
+  if ($("aiState"))
+    $("aiState").textContent = keys.NVIDIA
+      ? "NVIDIA key in this tab"
+      : "Choose a model and key";
   $("accessRows").replaceChildren();
   for (const [name, screen, op] of setup) {
     const row = add($("accessRows"), "div", "");
@@ -308,6 +341,7 @@ function resetCatalog(id) {
 }
 function clearKeys() {
   clearPast();
+  resetConversation();
   $("ask").reset();
   showRoute();
   keys = {};
@@ -784,7 +818,27 @@ async function searchMail(query, pageToken, account) {
             add(previous, "h4", message.subject || "(No subject)");
             add(previous, "p", [message.from || "Unknown sender", message.date ? when(message.date) : "Unknown date", message.id].join(" · "));
             add(previous, "pre", message.body || "No supported text body was returned.");
-            for (const file of message.attachments) add(previous, "p", `Attachment (not opened): ${file.filename} · ${file.mimeType}${file.size === null ? "" : ` · ${file.size} bytes`}`);
+            for (const file of message.attachments) {
+              const row = add(previous, "p", `Attachment: ${file.filename} · ${file.mimeType}${file.size === null ? "" : ` · ${file.size} bytes`}`);
+              if (file.attachmentId && file.messageId) {
+                const download = add(row, "button", "Download attachment");
+                download.type = "button";
+                download.className = "secondary";
+                download.onclick = () => run(async () => {
+                  const out = await post({ op: "attachment", messageId: file.messageId, attachmentId: file.attachmentId, account: thread.account });
+                  return () => {
+                    const bytes = Uint8Array.from(atob(out.attachment.base64), (c) => c.charCodeAt(0));
+                    const url = URL.createObjectURL(new Blob([bytes], { type: file.mimeType || "application/octet-stream" }));
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = String(file.filename || "attachment").replace(/[^A-Za-z0-9_.-]+/g, "_").slice(0, 120) || "attachment";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 30000);
+                    notice("Attachment downloaded: " + out.attachment.size + " bytes.");
+                  };
+                });
+              }
+            }
           }
           if (thread.messages.at(-1)?.reply) {
             const reply = add(previous, "button", "Reply in this thread");
@@ -874,9 +928,13 @@ on("followupSearch",async()=>{
       add(choices,"p","No matching thread or Google Doc. Try different search terms.");
       return;
     }
+    let followupSelectId = 0;
     function select(labelText,items,text,id) {
+      const controlId = "followup-select-" + (++followupSelectId);
       const label=add(choices,"label",labelText);
-      const menu=add(label,"select","");
+      label.htmlFor = controlId;
+      const menu=add(choices,"select","");
+      menu.id = controlId;
       menu.add(new Option("Choose a source…",""));
       for(const item of items) menu.add(new Option(text(item),id(item)));
       return menu;
@@ -933,7 +991,10 @@ function showFollowup(result) {
   note.maxLength=6000;
   const eligible=doc.tabs.filter(tab=>tab.noteTarget);
   if(eligible.length && !blocked("docNote")) {
-    const target=add(add(box,"label","Destination tab for the note"),"select","");
+    const targetLabel=add(box,"label","Destination tab for the note");
+    targetLabel.htmlFor="followup-note-tab";
+    const target=add(box,"select","");
+    target.id="followup-note-tab";
     target.add(new Option("Choose a tab…",""));
     for(const tab of eligible) target.add(new Option(tab.title || tab.id,tab.id));
     target.addEventListener("change",dismiss);
@@ -986,7 +1047,9 @@ async function searchDrive(query, pageToken, account) {
             const eligibleTabs=file.tabs.filter(tab=>tab.tabId && tab.text.endsWith("\n"));
             if (!file.omitted && file.revision && eligibleTabs.length) {
               const tabLabel=add(preview,"label","Destination tab");
-              const tabs=add(tabLabel,"select","");
+              tabLabel.htmlFor="doc-destination-tab";
+              const tabs=add(preview,"select","");
+              tabs.id="doc-destination-tab";
               for (const tab of eligibleTabs) tabs.add(new Option(tab.title || tab.tabId,tab.tabId));
               const noteLabel=add(preview,"label","Append a meeting note (reviewed before writing)");
               const note=add(noteLabel,"textarea","");
@@ -997,6 +1060,13 @@ async function searchDrive(query, pageToken, account) {
               noteReview.type="button";
               noteReview.onclick=()=>run(()=>review({kind:"docNote",id:file.id,revision:file.revision,tabId:tabs.value,account:file.account,text:note.value}));
               tabs.addEventListener("change",dismiss);
+              const replaceFind = add(add(preview,"label","Replace exact text (must occur once in the document)"),"input","");
+              replaceFind.maxLength = 2000;
+              const replaceWith = add(add(preview,"label","Replacement text"),"input","");
+              replaceWith.maxLength = 2000;
+              const replaceReview = add(preview,"button","Review text replacement");
+              replaceReview.type = "button";
+              replaceReview.onclick = () => run(() => review({kind:"docsReplace",id:file.id,revision:file.revision,tabId:tabs.value,account:file.account,find:replaceFind.value,replace:replaceWith.value}));
             } else add(preview,"p","Append unavailable: a fully readable document tab and editable revision are required.");
           } else {
             add(preview,"p",file.range);
@@ -1260,14 +1330,19 @@ addAssist(
   "Help choose the minimum permissions for my workflow. Ask which providers and actions I need.",
 );
 
-on("ask", async () => {
-  if (access?.practice) {
-    await practiceUI("start", {goal: val("prompt")});
-    return;
-  }
+async function practiceStart() {
+  const goal = val("prompt");
+  if (!goal) throw Error("Describe the Cedar renewal goal first.");
+  appendConversationTurn({ role: "user", text: goal });
+  await practiceUI("start", { goal });
+}
+$("startPractice").onclick = () => run(practiceStart);
+
+async function askNim() {
   const prompt = val("prompt"),
     task = val("purpose"),
     model = modelForTask();
+  if (!prompt) throw Error("Write a prompt first.");
   if (!model) throw Error("Choose a model first.");
   if (
     catalog &&
@@ -1277,7 +1352,6 @@ on("ask", async () => {
     )
   )
     return;
-
   const out = await post({
     op: "ask",
     key: key("NVIDIA"),
@@ -1286,6 +1360,7 @@ on("ask", async () => {
     prompt,
     mode: val("model") === "auto" ? "auto" : "manual",
   });
+  appendConversationTurn({ role: "user", text: prompt });
   return () => {
     expire();
     if (!keys.NVIDIA) return;
@@ -1293,7 +1368,15 @@ on("ask", async () => {
     const label = access.profiles.find((p) => p.id === out.task).name;
     past = [{ prompt, out, label }, ...past].slice(0, 15);
     showPast();
+    appendConversationTurn({
+      role: "assistant",
+      title: label + " · " + out.model,
+      text: out.result + (out.subject ? "\n\nSubject: " + out.subject : "") + (out.body ? "\n\n" + out.body : "") + (out.search ? "\n\nSearch: " + out.search : ""),
+      actions: out.steps || [],
+    });
     display(out, label + " · " + out.model);
+    $("prompt").value = "";
+    updateComposerControls();
     const checklist = $("taskSteps");
     checklist.replaceChildren();
     checklist.hidden = !out.steps?.length;
@@ -1362,7 +1445,17 @@ on("ask", async () => {
       };
     }
   };
-});
+}
+$("askNim").onclick = () => run(askNim);
+$("ask").onsubmit = (event) => {
+  event.preventDefault();
+  if (busy) return;
+  if (access?.practice) {
+    run(practiceStart);
+    return;
+  }
+  run(planFromComposer);
+};
 on("availability", async () => {
   $("slots").replaceChildren();
   const out = await post({
@@ -1669,8 +1762,13 @@ function render(out, append = false) {
   $("followupPanel").hidden = !out.local || out.practice;
   $("practicePanel").hidden = !out.practice;
   $("startPractice").hidden = !out.practice;
+  $("planTask").hidden = out.practice;
   $("workspaceMode").textContent = out.practice ? "FICTIONAL PRACTICE · NO LIVE PROVIDERS" : "PRIVATE WORKSPACE";
   document.body.classList.toggle("practice-workspace", out.practice === true);
+  renderConnectionChips(out);
+  renderOAuth(out);
+  renderMcpServers(out);
+  if (out.local) void loadConnectors().catch(() => {});
   loadRoutes();
   if (out.local) {
     $("signin").hidden = true;
@@ -1750,6 +1848,18 @@ function render(out, append = false) {
       if (url) link(item, "Check provider account", url);
     }
     if (row.receipt) add(item, "p", row.receipt);
+    if (row.kind === "event" && row.state === "confirmed" && row.receipt) {
+      const useEvent = add(item, "button", "Use for event change");
+      useEvent.type = "button";
+      useEvent.className = "secondary";
+      useEvent.onclick = () => {
+        $("eventId").value = row.receipt;
+        $("eventTitle").value = "";
+        $("eventStart").value = $("start").value;
+        location.hash = "#calendar";
+        $("eventTitle").focus();
+      };
+    }
     if (row.kind === "video" && row.receipt)
       add(item, "button", "Video status").onclick = () =>
         run(() =>
@@ -1773,6 +1883,7 @@ function render(out, append = false) {
       };
     }
   }
+  refreshSidebarLists();
 }
 async function refresh(append = false) {
   const result = await post({
@@ -2227,3 +2338,995 @@ on("skillSave", async () => {
   skillStatus("Personal template saved as data. It did not run any script.", true);
   return () => $("skillName").focus();
 });
+
+/* ---------- Conversation-first workspace, sidebar and agent tasks ---------- */
+let conversation = [];
+let conversationId = null;
+let activeTask = null;
+let lastGoal = "";
+const taskCache = new Map();
+const agentReviews = new Map();
+let savedConversations = [];
+let recentAgentTasks = [];
+const emptyStateTemplate = $("conversationEmpty").cloneNode(true);
+
+function conversationTitleFrom(text) {
+  return String(text || "Untitled chat").replace(/\s+/g, " ").trim().slice(0, 80) || "Untitled chat";
+}
+function appendConversationTurn(turn) {
+  conversation.push(turn);
+  renderConversation();
+  updateComposerControls();
+}
+function resetConversation() {
+  conversation = [];
+  conversationId = null;
+  activeTask = null;
+  lastGoal = "";
+  agentReviews.clear();
+  renderConversation();
+  updateComposerControls();
+}
+function renderConversation() {
+  const box = $("conversation");
+  box.replaceChildren();
+  if (!conversation.length) {
+    box.append(emptyStateTemplate.cloneNode(true));
+    $("conversationMode").textContent = "TEMPORARY CHAT · NOT SAVED";
+    $("conversationTitle").textContent = "What would you like to get done?";
+    return;
+  }
+  $("conversationMode").textContent = conversationId ? "SAVED CHAT" : "TEMPORARY CHAT · NOT SAVED";
+  const firstUser = conversation.find((turn) => turn.role === "user");
+  $("conversationTitle").textContent = conversationTitleFrom(firstUser?.text);
+  for (const turn of conversation) {
+    const node = add(box, "div", "");
+    node.className = "turn " + turn.role;
+    if (turn.role === "user") {
+      add(node, "p", turn.text);
+      continue;
+    }
+    if (turn.title) add(node, "h3", turn.title);
+    if (turn.text) {
+      const p = add(node, "p", "");
+      p.style.whiteSpace = "pre-wrap";
+      p.textContent = turn.text;
+    }
+    if (turn.steps?.length) {
+      const ul = add(node, "ul", "");
+      for (const step of turn.steps) add(ul, "li", step);
+    }
+    if (turn.taskId) {
+      const holder = add(node, "div", "");
+      holder.dataset.taskId = turn.taskId;
+      renderTaskCard(holder, taskCache.get(turn.taskId) || activeTask);
+    }
+  }
+  box.lastElementChild?.scrollIntoView({ block: "nearest" });
+}
+function agentStatus(text) {
+  $("agentStatus").textContent = text;
+}
+function updateComposerControls() {
+  const hasConversation = conversation.length > 0;
+  const openTask = activeTask && !["completed", "cancelled"].includes(activeTask.status);
+  $("cancelRun").hidden = !openTask;
+  $("retryRun").hidden = !lastGoal;
+  $("editLast").hidden = !lastGoal;
+  $("regenerate").hidden = !lastGoal;
+  $("followUp").hidden = !activeTask || activeTask.status !== "completed";
+  $("saveChat").hidden = !hasConversation;
+  $("clearConversation").hidden = !hasConversation;
+}
+function renderTaskCard(holder, task) {
+  holder.replaceChildren();
+  if (!task) {
+    add(holder, "p", "Loading task…");
+    return;
+  }
+  const card = add(holder, "div", "");
+  card.className = "card";
+  const head = addClass(card, "div", "turn-head");
+  add(head, "strong", task.title);
+  const chip = add(head, "span", String(task.status || "").replaceAll("_", " "));
+  chip.className = "chip " + (task.status === "completed" ? "on" : ["blocked", "cancelled", "failed"].includes(task.status) ? "err" : ["waiting_approval", "waiting_input"].includes(task.status) ? "warn" : "");
+  add(card, "p", task.summary || "");
+  const plan = add(card, "ol", "");
+  plan.className = "plan";
+  for (const step of task.steps || []) {
+    const li = add(plan, "li", "");
+    const status = add(li, "span", String(step.status || "").replaceAll("_", " "));
+    status.className = "status " + step.status;
+    add(li, "span", step.title);
+    add(li, "small", `${step.tool} · ${step.kind}${step.approval === "explicit" ? " · approval" : ""}${step.attempts ? " · attempts " + step.attempts : ""}`);
+    if (step.error) add(li, "p", step.error);
+    if (step.output?.receipt) {
+      const receipt = add(li, "span", "Receipt " + step.output.receipt);
+      receipt.className = "receipt";
+    }
+  }
+  if (task.question) {
+    const box = addClass(card, "div", "question-box");
+    add(box, "p", task.question.question);
+    const input = add(add(box, "label", task.question.field === "goal" ? "Your goal" : "Your answer"), "input", "");
+    input.maxLength = 3000;
+    const submit = add(box, "button", "Continue");
+    submit.type = "button";
+    submit.onclick = () => run(async () => {
+      const out = await post({ op: "agent:answer", id: task.id, field: task.question.field, value: input.value.trim() });
+      return () => { cacheTask(out.task); renderConversation(); updateComposerControls(); };
+    });
+  }
+  if (task.pendingSelect) {
+    const box = addClass(card, "div", "question-box");
+    add(box, "p", task.pendingSelect.question);
+    const label = add(box, "label", "Choose one");
+    const menu = add(label, "select", "");
+    for (const option of task.pendingSelect.options) menu.add(new Option(option.label + (option.account ? " · " + option.account : ""), option.value));
+    const submit = add(box, "button", "Use this selection");
+    submit.type = "button";
+    submit.onclick = () => run(async () => {
+      const out = await post({ op: "agent:select", id: task.id, stepId: task.pendingSelect.stepId, value: menu.value });
+      return () => { cacheTask(out.task); renderConversation(); updateComposerControls(); };
+    });
+  }
+  if (task.stale) {
+    const box = addClass(card, "div", "card stale-card");
+    add(box, "strong", "A source changed");
+    add(box, "p", task.stale.reason || "A reviewed source changed. Replan the affected step and review it again.");
+    const replan = add(box, "button", "Replan affected steps");
+    replan.type = "button";
+    replan.onclick = () => run(() => replanTask(task.id));
+  }
+  if (task.blockedReason) add(card, "p", task.blockedReason);
+  if (task.evidence?.length) {
+    add(card, "h4", "Evidence");
+    const list = addClass(card, "div", "evidence-list");
+    for (const item of task.evidence) {
+      const row = addClass(list, "div", "card");
+      add(row, "strong", `${item.source_type} · ${item.title || item.source_id}`);
+      add(row, "p", `Source ${item.source_id}${item.account ? " · " + item.account : ""}${item.revision ? " · revision " + String(item.revision).slice(0, 48) : ""} · ${when(item.retrieved)}`);
+      if (item.excerpt) add(row, "blockquote", item.excerpt);
+      if (item.url) link(row, "Open source ↗", item.url);
+    }
+  }
+  const writeSteps = (task.steps || []).filter((step) => step.kind !== "read" && step.tool !== "codelab.run");
+  for (const step of writeSteps) {
+    const artifact = (task.artifacts || []).find((item) => item.step_id === step.id);
+    if (!artifact) continue;
+    const acard = addClass(card, "div", step.status === "blocked" ? "card stale-card" : "card");
+    add(acard, "h4", `${step.title} · revision ${step.output?.revision || 1}`);
+    if (step.status === "completed") {
+      add(acard, "pre", artifact.content);
+      if (step.output?.result) add(acard, "p", step.output.result);
+      if (step.output?.receipt) {
+        const receipt = add(acard, "span", "Receipt " + step.output.receipt);
+        receipt.className = "receipt";
+      }
+      continue;
+    }
+    if (step.status === "blocked") add(acard, "p", step.error || "This step is blocked.");
+    const editor = add(acard, "textarea", "");
+    editor.value = artifact.content;
+    editor.rows = 5;
+    editor.maxLength = 12000;
+    editor.setAttribute("aria-label", step.title + " text");
+    const edit = add(acard, "button", "Save edit");
+    edit.type = "button";
+    edit.className = "secondary";
+    edit.onclick = () => run(() => editTaskStep(task.id, step.id, editor.value));
+    const key = task.id + ":" + step.id;
+    const saved = agentReviews.get(key);
+    if (saved && step.output?.nonce === saved.nonce) {
+      const approval = addClass(acard, "div", "card approval-card");
+      add(approval, "strong", "Review before approving");
+      add(approval, "pre", Object.entries(saved.review || {}).filter(([name]) => name !== "kind").map(([name, value]) => name.toUpperCase() + "\n" + (typeof value === "object" ? JSON.stringify(value, null, 2) : value)).join("\n\n"));
+      const approve = add(approval, "button", step.tool === "gmail.draft" ? "Approve draft" : step.tool === "docs.append" ? "Approve note" : "Approve write");
+      approve.textContent = step.tool === "gmail.draft" ? "Approve draft" : step.tool === "docs.append" ? "Approve note" : "Approve write";
+      approve.type = "button";
+      approve.onclick = () => run(() => approveTaskStep(task.id, step.id, saved.nonce));
+      const decline = add(approval, "button", "Decline");
+      decline.type = "button";
+      decline.className = "secondary";
+      decline.onclick = () => run(() => declineTaskStep(task.id, step.id, saved.nonce));
+    } else {
+      const prepareButton = add(acard, "button", "Review & prepare");
+      prepareButton.type = "button";
+      prepareButton.onclick = () => run(() => prepareTaskStep(task.id, step.id));
+    }
+  }
+  const actions = addClass(card, "div", "turn-actions");
+  if (!["cancelled", "completed"].includes(task.status)) {
+    const cancel = add(actions, "button", "Cancel task");
+    cancel.type = "button";
+    cancel.className = "secondary";
+    cancel.onclick = () => run(() => cancelTask(task.id));
+  }
+  const remove = add(actions, "button", "Delete task");
+  remove.type = "button";
+  remove.className = "secondary";
+  remove.onclick = () => {
+    if (!confirm("Delete this task and its evidence?")) return;
+    void run(() => deleteTask(task.id));
+  };
+}
+function cacheTask(task) {
+  taskCache.set(task.id, task);
+  if (!activeTask || activeTask.id === task.id) activeTask = task;
+}
+function rerenderTask(id) {
+  const task = taskCache.get(id);
+  for (const holder of document.querySelectorAll(`[data-task-id="${id}"]`)) renderTaskCard(holder, task);
+}
+async function refreshTask(id) {
+  const out = await post({ op: "agent:get", id });
+  cacheTask(out.task);
+  rerenderTask(id);
+  updateComposerControls();
+  return out.task;
+}
+async function planFromComposer() {
+  const goal = val("prompt").trim();
+  if (!goal) throw Error("Describe your goal first.");
+  lastGoal = goal;
+  appendConversationTurn({ role: "user", text: goal });
+  $("composerStatus").textContent = "Planning…";
+  let task;
+  try {
+    let start;
+    try { start = exactCalendarInput(defaultFollowupStart()); }
+    catch { start = new Date(Math.ceil((Date.now() + 3600000) / 1800000) * 1800000).toISOString(); }
+    const out = await post({ op: "agent:start", goal, zone, start, context: { zone } });
+    task = out.task;
+  } catch (error) {
+    appendConversationTurn({ role: "assistant", title: "Could not complete the plan", text: error.message + " Your prompt is still in the composer." });
+    throw error;
+  }
+  cacheTask(task);
+  agentReviews.clear();
+  conversation.push({ role: "assistant", text: task.summary, taskId: task.id });
+  renderConversation();
+  $("prompt").value = "";
+  $("composerStatus").textContent =
+    task.status === "waiting_approval" ? "Reads complete. Review and approve each write." :
+    task.status === "waiting_input" ? "More information is needed." :
+    task.status === "completed" ? "Task completed." :
+    task.status === "blocked" ? "Task blocked. Review the explanation." : "Task planned.";
+  updateComposerControls();
+  refreshSidebarLists();
+}
+async function prepareTaskStep(taskId, stepId) {
+  try {
+    const out = await post({ op: "agent:prepare", id: taskId, stepId });
+    agentReviews.set(taskId + ":" + stepId, { nonce: out.nonce, review: out.review });
+    await refreshTask(taskId);
+  } catch (error) {
+    agentStatus(error.message);
+    await refreshTask(taskId).catch(() => {});
+    throw error;
+  }
+}
+async function approveTaskStep(taskId, stepId, nonce) {
+  try {
+    const out = await post({ op: "agent:approve", id: taskId, stepId, nonce });
+    agentReviews.delete(taskId + ":" + stepId);
+    cacheTask(out.task);
+    rerenderTask(taskId);
+    updateComposerControls();
+    agentStatus("Approved step confirmed. Check the receipt in the task card.");
+    refreshSidebarLists();
+  } catch (error) {
+    agentReviews.delete(taskId + ":" + stepId);
+    await refreshTask(taskId).catch(() => {});
+    throw error;
+  }
+}
+async function declineTaskStep(taskId, stepId, nonce) {
+  const out = await post({ op: "agent:decline", id: taskId, stepId, nonce });
+  agentReviews.delete(taskId + ":" + stepId);
+  cacheTask(out.task);
+  rerenderTask(taskId);
+  agentStatus("Declined. Nothing was written.");
+}
+async function editTaskStep(taskId, stepId, content) {
+  const out = await post({ op: "agent:edit", id: taskId, stepId, content });
+  agentReviews.delete(taskId + ":" + stepId);
+  cacheTask(out.task);
+  rerenderTask(taskId);
+  agentStatus("Edit saved. Review the new revision before approving.");
+}
+async function replanTask(taskId) {
+  const out = await post({ op: "agent:replan", id: taskId });
+  agentReviews.clear();
+  cacheTask(out.task);
+  rerenderTask(taskId);
+  updateComposerControls();
+  agentStatus("Affected steps were re-read and regenerated. Unaffected completed steps were preserved.");
+}
+async function cancelTask(taskId) {
+  const out = await post({ op: "agent:cancel", id: taskId });
+  agentReviews.clear();
+  cacheTask(out.task);
+  rerenderTask(taskId);
+  updateComposerControls();
+  agentStatus("Task cancelled. No further writes can run.");
+}
+async function deleteTask(taskId) {
+  await post({ op: "agent:delete", id: taskId });
+  taskCache.delete(taskId);
+  if (activeTask?.id === taskId) activeTask = null;
+  conversation = conversation.filter((turn) => turn.taskId !== taskId);
+  renderConversation();
+  updateComposerControls();
+  refreshSidebarLists();
+  agentStatus("Task deleted.");
+}
+async function openTask(taskId) {
+  const out = await post({ op: "agent:get", id: taskId });
+  cacheTask(out.task);
+  if (!conversation.some((turn) => turn.taskId === taskId))
+    conversation.push({ role: "assistant", text: out.task.summary, taskId: taskId });
+  location.hash = "assistant";
+  renderConversation();
+  updateComposerControls();
+}
+async function saveChat() {
+  if (!conversation.length) throw Error("Nothing to save yet.");
+  const messages = conversation.filter((turn) => turn.text).map((turn) => ({ role: turn.role, content: String(turn.text).slice(0, 12000) }));
+  if (!messages.length) throw Error("No message text to save.");
+  const title = conversationTitleFrom(conversation.find((turn) => turn.role === "user")?.text);
+  const out = await post({ op: "conversation:save", ...(conversationId ? { id: conversationId } : {}), title, messages });
+  conversationId = out.conversation.id;
+  $("conversationMode").textContent = "SAVED CHAT";
+  await loadConversationList(val("historySearch"));
+  return () => notice("Chat saved to Recent work.");
+}
+async function openConversation(id) {
+  const out = await post({ op: "conversation:get", id });
+  conversation = out.conversation.messages.map((message) => ({ role: message.role, text: message.content }));
+  conversationId = out.conversation.id;
+  activeTask = null;
+  agentReviews.clear();
+  location.hash = "assistant";
+  renderConversation();
+  updateComposerControls();
+}
+async function loadConversationList(query = "") {
+  const out = await post({ op: "conversation:list", query });
+  savedConversations = out.conversations;
+  const box = $("conversationList");
+  box.replaceChildren();
+  if (!out.conversations.length) {
+    add(box, "p", query ? "No matching saved chats." : "No saved chats yet.");
+    return;
+  }
+  for (const item of out.conversations) {
+    const row = addClass(box, "div", "actions");
+    const open = add(row, "button", item.title);
+    open.type = "button";
+    open.onclick = () => run(() => openConversation(item.id));
+    const remove = add(row, "button", "✕");
+    remove.type = "button";
+    remove.className = "secondary";
+    remove.setAttribute("aria-label", "Delete saved chat " + item.title);
+    remove.onclick = () => {
+      if (!confirm("Delete this saved chat?")) return;
+      void run(async () => {
+        await post({ op: "conversation:delete", id: item.id });
+        if (conversationId === item.id) {
+          conversationId = null;
+          $("conversationMode").textContent = "TEMPORARY CHAT · NOT SAVED";
+        }
+        await loadConversationList(val("historySearch"));
+      });
+    };
+  }
+}
+async function loadRecentTasks(query = "") {
+  const out = await post({ op: "agent:list" });
+  const needle = query.trim().toLowerCase();
+  recentAgentTasks = needle ? out.tasks.filter((task) => task.title.toLowerCase().includes(needle)) : out.tasks;
+  const box = $("recentTasks");
+  box.replaceChildren();
+  if (!recentAgentTasks.length) {
+    add(box, "p", needle ? "No matching tasks." : "No recent tasks.");
+    return;
+  }
+  for (const task of recentAgentTasks.slice(0, 12)) {
+    const button = add(box, "button", `${task.title} · ${task.status.replaceAll("_", " ")}`);
+    button.type = "button";
+    button.onclick = () => run(() => openTask(task.id));
+  }
+}
+function refreshSidebarLists() {
+  if (!access || access.practice) return;
+  void loadConversationList(val("historySearch")).catch(() => {});
+  void loadRecentTasks(val("historySearch")).catch(() => {});
+}
+function closeSidebar(silent = false) {
+  const shell = $("appShell");
+  const wasOpen = shell.classList.contains("sidebar-open");
+  shell.classList.remove("sidebar-open");
+  $("sidebarBackdrop").hidden = true;
+  $("menuToggle").setAttribute("aria-expanded", "false");
+  if (wasOpen && !silent) $("menuToggle").focus();
+}
+function openMobileSidebar() {
+  $("appShell").classList.add("sidebar-open");
+  $("sidebarBackdrop").hidden = false;
+  $("menuToggle").setAttribute("aria-expanded", "true");
+  $("sidebar").querySelector("a, button")?.focus();
+}
+$("menuToggle").onclick = () => {
+  if (window.matchMedia("(max-width: 900px)").matches) {
+    if ($("appShell").classList.contains("sidebar-open")) closeSidebar();
+    else openMobileSidebar();
+  } else {
+    const collapsed = $("appShell").classList.toggle("sidebar-collapsed");
+    $("sidebarToggle").setAttribute("aria-expanded", String(!collapsed));
+  }
+};
+$("sidebarToggle").onclick = () => {
+  const collapsed = $("appShell").classList.toggle("sidebar-collapsed");
+  $("sidebarToggle").setAttribute("aria-expanded", String(!collapsed));
+  if (collapsed) $("menuToggle").focus();
+};
+$("sidebarBackdrop").onclick = () => closeSidebar();
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("appShell").classList.contains("sidebar-open")) closeSidebar();
+});
+$("newTask").onclick = () => {
+  if (conversation.length && !confirm("Start a new task? The current temporary chat will be cleared.")) return;
+  resetConversation();
+  $("prompt").value = "";
+  location.hash = "assistant";
+  $("prompt").focus();
+};
+$("clearConversation").onclick = () => {
+  if (!conversation.length) return;
+  if (!confirm("Clear this chat? Saved chats in Recent work are not affected.")) return;
+  resetConversation();
+  notice("Temporary chat cleared.");
+};
+$("openSearch").onclick = () => {
+  $("sidebarSearch").hidden = !$("sidebarSearch").hidden;
+  if (!$("sidebarSearch").hidden) $("historySearch").focus();
+};
+$("historySearch").oninput = () => refreshSidebarLists();
+$("cancelRun").onclick = () => {
+  if (!activeTask || ["completed", "cancelled"].includes(activeTask.status)) return notice("There is no active task to cancel.");
+  run(() => cancelTask(activeTask.id));
+};
+$("retryRun").onclick = () => {
+  if (!lastGoal) return notice("There is no previous goal to retry.");
+  $("prompt").value = lastGoal;
+  run(planFromComposer);
+};
+$("regenerate").onclick = () => {
+  if (!lastGoal) return notice("There is no previous goal to regenerate.");
+  $("prompt").value = lastGoal;
+  run(planFromComposer);
+};
+$("editLast").onclick = () => {
+  if (!lastGoal) return;
+  $("prompt").value = lastGoal;
+  $("prompt").focus();
+  notice("Previous goal restored to the composer. Edit it and submit again.");
+};
+$("followUp").onclick = () => {
+  if (!activeTask) return;
+  const evidence = (activeTask.evidence || []).slice(0, 3).map((item) => `${item.source_type}: ${item.title || item.source_id}`).join("; ");
+  $("prompt").value = `Follow-up about ${activeTask.title}${evidence ? " (" + evidence + ")" : ""}: `;
+  $("prompt").focus();
+};
+$("saveChat").onclick = () => run(saveChat);
+$("conversation").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-example]");
+  if (!chip) return;
+  $("prompt").value = chip.dataset.example;
+  $("prompt").focus();
+});
+function renderConnectionChips(out) {
+  const box = $("activeTools");
+  box.replaceChildren();
+  const items = [
+    ["Google", Boolean(out.google || out.oauth?.connected), out.oauth?.connected ? "Google OAuth connected" : out.google ? "Google configured" : "Not connected"],
+    ["GitHub", Boolean(out.github), out.github ? "GitHub connected" : "Public reads only"],
+    ["MCP", Boolean(out.mcpServers?.some((server) => server.enabled)), out.mcpServers?.some((server) => server.enabled) ? "MCP server enabled" : "No MCP server enabled"],
+    ["Code lab", Boolean(out.local && !out.practice), out.local && !out.practice ? "Local sandbox available" : "Unavailable"],
+    ["Browser", Boolean(out.local && !out.practice), out.local && !out.practice ? "Local runner available" : "Unavailable"],
+  ];
+  for (const [label, on, title] of items) {
+    const chip = add(box, "span", label);
+    chip.className = "chip " + (on ? "on" : "off");
+    chip.title = title;
+  }
+  if (out.practice) {
+    const chip = add(box, "span", "Practice");
+    chip.className = "chip warn";
+  }
+}
+function renderOAuth(out) {
+  const panel = $("oauthPanel");
+  if (!out.local || out.practice) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  const oauth = out.oauth || {};
+  $("oauthStatus").textContent = oauth.connected
+    ? `Connected as ${oauth.account || "Google account"}` + (oauth.expired ? " (token expired)" : "")
+    : oauth.configured
+      ? "Not connected. Choose Connect Google account to sign in with PKCE."
+      : "Set DESK_GOOGLE_CLIENT_ID and restart to enable Google sign-in. You can still paste a short-lived access token below.";
+  $("oauthConnect").hidden = !oauth.configured || oauth.connected;
+  $("oauthDisconnect").hidden = !oauth.connected;
+}
+async function loadConnectors() {
+  const out = await post({ op: "connector:list" });
+  const box = $("connectorRows");
+  box.replaceChildren();
+  if (!out.connectors.length) {
+    add(box, "p", "No saved connection metadata yet.");
+    return;
+  }
+  for (const item of out.connectors)
+    add(box, "p", `${item.provider} · ${item.account} · ${item.status} · ${when(item.updated)}` + (item.scopes?.length ? ` · scopes: ${item.scopes.join(", ")}` : ""));
+}
+$("oauthDisconnect").onclick = () => {
+  if (!confirm("Disconnect Google and revoke the stored token?")) return;
+  run(async () => {
+    await post({ op: "oauth:disconnect" });
+    const out = await post({ op: "status" });
+    return () => { render(out); notice("Google disconnected and the local token was revoked."); };
+  });
+};
+function renderMcpServers(out) {
+  const box = $("mcpServerList");
+  if (!box) return;
+  box.replaceChildren();
+  const servers = out.mcpServers || [];
+  if (!servers.length) {
+    add(box, "p", "No configured MCP servers.");
+    return;
+  }
+  for (const server of servers) {
+    const row = addClass(box, "div", "card");
+    add(row, "strong", server.name + (server.enabled ? " · enabled" : " · disabled") + (server.source === "admin" ? " · administrator" : ""));
+    add(row, "p", `${server.server} · ${server.protocol} · tools: ${server.tools.join(", ")}${server.requiresToken ? " · token required" : ""}`);
+    if (server.source === "owner") {
+      const actions = addClass(row, "div", "actions");
+      const edit = add(actions, "button", "Edit");
+      edit.type = "button";
+      edit.className = "secondary";
+      edit.onclick = () => {
+        $("mcpServerEditId").value = server.id;
+        $("mcpServerName").value = server.name;
+        $("mcpServerUrl").value = server.server;
+        $("mcpServerTools").value = server.tools.join(", ");
+        $("mcpServerProtocol").value = server.protocol;
+        $("mcpServerToken").checked = Boolean(server.requiresToken);
+        $("mcpServerName").focus();
+      };
+      const reconnect = add(actions, "button", "Reconnect");
+      reconnect.type = "button";
+      reconnect.className = "secondary";
+      reconnect.onclick = () => run(async () => { const res = await post({ op: "mcpServer:reconnect", id: server.id }); await refresh(); return () => notice(res.result); });
+      const revoke = add(actions, "button", "Revoke");
+      revoke.type = "button";
+      revoke.className = "secondary";
+      revoke.onclick = () => run(async () => { const res = await post({ op: "mcpServer:revoke", id: server.id }); await refresh(); return () => notice(res.result); });
+      const remove = add(actions, "button", "Remove");
+      remove.type = "button";
+      remove.className = "secondary";
+      remove.onclick = () => {
+        if (!confirm("Remove this named MCP server?")) return;
+        void run(async () => { await post({ op: "mcpServer:remove", id: server.id }); await refresh(); });
+      };
+    }
+  }
+}
+$("mcpServerForm").onsubmit = (event) => {
+  event.preventDefault();
+  const id = $("mcpServerEditId").value;
+  const tools = val("mcpServerTools").split(",").map((value) => value.trim()).filter(Boolean);
+  const payload = { name: val("mcpServerName"), url: val("mcpServerUrl"), tools, protocol: val("mcpServerProtocol"), requiresToken: $("mcpServerToken").checked };
+  void run(async () => {
+    await post({ op: id ? "mcpServer:update" : "mcpServer:add", ...(id ? { id } : {}), ...payload });
+    $("mcpServerForm").reset();
+    $("mcpServerEditId").value = "";
+    const out = await post({ op: "status" });
+    return () => { render(out); notice(id ? "Named MCP server updated." : "Named MCP server added."); };
+  });
+};
+$("mcpServerReset").onclick = () => {
+  $("mcpServerForm").reset();
+  $("mcpServerEditId").value = "";
+};
+
+/* ---------- Gmail drafts, attachments, Drive create, event changes ---------- */
+function clearDraftContext() {
+  $("draftId").value = "";
+  $("draftHash").value = "";
+  $("draftContext").hidden = true;
+  $("draftContext").textContent = "";
+  $("clearDraft").hidden = true;
+  $("reviewSend").hidden = false;
+  $("reviewDraftUpdate").hidden = true;
+  $("reviewDraftSend").hidden = true;
+  $("reviewDraftDelete").hidden = true;
+}
+$("draftList").onclick = () => run(async () => {
+  const out = await post({ op: "draftList", query: "" });
+  return () => {
+    const box = $("draftResults");
+    box.replaceChildren();
+    add(box, "h3", "Saved drafts · " + out.account);
+    if (!out.drafts.length) {
+      add(box, "p", "No saved drafts.");
+      return;
+    }
+    for (const draft of out.drafts) {
+      const row = addClass(box, "article", "card");
+      add(row, "strong", draft.subject);
+      add(row, "p", `${draft.to || "(no recipient)"} · ${draft.id}${draft.date ? " · " + draft.date : ""}`);
+      const open = add(row, "button", "Reopen draft");
+      open.type = "button";
+      open.onclick = () => run(async () => {
+        const loaded = await post({ op: "draftRead", draftId: draft.id, account: out.account });
+        return () => {
+          const d = loaded.draft;
+          clearThreadContext();
+          $("to").value = d.headers.to.replace(/.*<([^>]+)>.*/, "$1").trim();
+          $("subject").value = d.headers.subject;
+          $("body").value = d.body;
+          $("draftId").value = d.id;
+          $("draftHash").value = d.rawHash;
+          $("draftContext").textContent = `Editing saved draft ${d.id} (thread ${d.threadId || "none"}). Updating, sending and deleting are separate reviewed actions.`;
+          $("draftContext").hidden = false;
+          $("clearDraft").hidden = false;
+          $("reviewSend").hidden = true;
+          $("reviewDraftUpdate").hidden = false;
+          $("reviewDraftSend").hidden = false;
+          $("reviewDraftDelete").hidden = false;
+          location.hash = "#compose";
+          $("body").focus();
+        };
+      });
+    }
+  };
+});
+$("clearDraft").onclick = () => {
+  clearDraftContext();
+  $("to").focus();
+};
+$("reviewDraftUpdate").onclick = () => run(() => review({ kind: "draftUpdate", draftId: val("draftId"), expectedRawHash: val("draftHash"), to: val("to"), subject: val("subject"), body: val("body") }));
+$("reviewDraftSend").onclick = () => run(() => review({ kind: "draftSend", draftId: val("draftId"), expectedRawHash: val("draftHash") }));
+$("reviewDraftDelete").onclick = () => run(() => review({ kind: "draftDelete", draftId: val("draftId"), expectedRawHash: val("draftHash") }));
+
+on("driveCreate", () => review({ kind: "driveCreate", title: val("newDocTitle"), text: $("newDocText").value }));
+on("eventChange", (kind) => {
+  const eventId = val("eventId");
+  if (!eventId) throw Error("Enter the event ID from a confirmed receipt.");
+  if (kind === "delete") return review({ kind: "eventDelete", eventId });
+  const start = $("eventStart").value;
+  if (!start) throw Error("Choose a new start time.");
+  return review({ kind: "eventUpdate", eventId, title: val("eventTitle"), start: exactCalendarInput(start) });
+});
+
+/* ---------- Isolated browser runner ---------- */
+let browserSession = null;
+let browserPendingReview = null;
+async function loadBrowserStatus() {
+  const out = await post({ op: "browser:status" });
+  $("browserRunnerStatus").textContent = out.available
+    ? `Ready · ${out.engine} · ${out.headedAvailable ? "headed available" : "headless only"} · allowed origins: ${out.allowedOrigins.join(", ") || "HTTPS destinations only"}`
+    : "Playwright is not installed on this host. Install it as a local test tool to enable the browser runner.";
+}
+function browserReviewCard(parent, session) {
+  if (!browserPendingReview) return;
+  const card = addClass(parent, "div", "card approval-card");
+  add(card, "strong", "Review browser step");
+  add(card, "pre", Object.entries(browserPendingReview.review || {}).filter(([key]) => key !== "value" || browserPendingReview.review.value !== undefined).map(([key, value]) => key.toUpperCase() + "\n" + value).join("\n\n"));
+  const approve = add(card, "button", "Approve browser step");
+  approve.type = "button";
+  approve.onclick = () => run(async () => {
+    const out = await post({ op: "browser:approve", sessionId: session.sessionId, nonce: browserPendingReview.nonce });
+    browserPendingReview = null;
+    return () => renderBrowserSession(out.session);
+  });
+  const decline = add(card, "button", "Decline");
+  decline.type = "button";
+  decline.className = "secondary";
+  decline.onclick = () => { browserPendingReview = null; renderBrowserSession(browserSession); };
+}
+function renderBrowserSession(session) {
+  browserSession = session;
+  const box = $("browserSession");
+  box.replaceChildren();
+  const hist = $("browserHistory");
+  hist.replaceChildren();
+  if (!session) {
+    add(box, "p", "No browser session open.");
+    return;
+  }
+  add(box, "h3", session.title || "Untitled page");
+  add(box, "p", `${session.url} · state: ${session.state} · ${session.engine}${session.headed ? " · visible" : ""}`);
+  if (session.blocked && Object.values(session.blocked).some(Boolean))
+    add(box, "p", "Blocked: " + Object.entries(session.blocked).filter(([, value]) => value).map(([key, value]) => key + " " + value).join(", "));
+  add(box, "pre", session.text || "");
+  const actions = addClass(box, "div", "actions");
+  const navLabel = add(actions, "label", "Navigate within allowed origins");
+  const navInput = add(navLabel, "input", "");
+  navInput.value = session.url;
+  const navBtn = add(actions, "button", "Run navigation");
+  navBtn.type = "button";
+  navBtn.onclick = () => run(async () => {
+    const out = await post({ op: "browser:run", sessionId: session.sessionId, steps: [{ action: "navigate", url: navInput.value.trim() }] });
+    return () => renderBrowserSession(out.session);
+  });
+  const takeover = add(actions, "button", "Takeover for manual sign-in");
+  takeover.type = "button";
+  takeover.className = "secondary";
+  takeover.onclick = () => run(async () => {
+    const out = await post({ op: "browser:takeover", sessionId: session.sessionId });
+    return () => { renderBrowserSession(out.session); notice(out.result); };
+  });
+  const resume = add(actions, "button", "Resume automation");
+  resume.type = "button";
+  resume.className = "secondary";
+  resume.onclick = () => run(async () => {
+    const out = await post({ op: "browser:resume", sessionId: session.sessionId });
+    return () => renderBrowserSession(out.session);
+  });
+  const cancel = add(actions, "button", "Cancel and close");
+  cancel.type = "button";
+  cancel.className = "secondary";
+  cancel.onclick = () => run(async () => {
+    await post({ op: "browser:cancel", sessionId: session.sessionId });
+    browserPendingReview = null;
+    return () => { renderBrowserSession(null); notice("Browser session cancelled and closed."); };
+  });
+  browserReviewCard(box, session);
+  const propose = (action, selector, value) => run(async () => {
+    const out = await post({ op: "browser:propose", sessionId: session.sessionId, action, selector, ...(action === "fill" ? { value } : {}) });
+    browserPendingReview = { nonce: out.nonce, review: out.review };
+    return () => renderBrowserSession(browserSession);
+  });
+  add(box, "h4", "Links");
+  for (const item of session.links || []) {
+    const row = add(box, "p", `${item.text || "(no text)"} → ${item.href}`);
+    const button = add(row, "button", "Propose click");
+    button.type = "button";
+    button.className = "secondary";
+    button.onclick = () => propose("click", item.selector);
+  }
+  add(box, "h4", "Buttons");
+  for (const item of session.buttons || []) {
+    const row = add(box, "p", `${item.text || "(no text)"}${item.disabled ? " · disabled" : ""}${item.type ? " · " + item.type : ""}`);
+    const button = add(row, "button", "Propose click");
+    button.type = "button";
+    button.className = "secondary";
+    button.onclick = () => propose("click", item.selector);
+  }
+  add(box, "h4", "Fields");
+  for (const field of session.fields || []) {
+    const row = add(box, "p", `${field.label || field.placeholder || field.name || field.id || field.tag} · ${field.type}`);
+    if (field.type !== "password") {
+      const input = add(row, "input", "");
+      input.value = field.value || "";
+      input.maxLength = 500;
+      const button = add(row, "button", "Propose fill");
+      button.type = "button";
+      button.className = "secondary";
+      button.onclick = () => propose("fill", field.selector, input.value);
+    } else add(row, "small", "Passwords cannot be filled automatically.");
+  }
+  add(hist, "h4", "Step history");
+  if (!session.history?.length) add(hist, "p", "No steps yet.");
+  for (const entry of session.history || [])
+    add(hist, "p", `${when(entry.at)} · ${entry.action} · ${entry.outcome}${entry.selector ? " · " + entry.selector : ""}${entry.url ? " · " + entry.url : ""}${entry.detail ? " · " + entry.detail : ""}`);
+}
+on("browserOpen", async () => {
+  const out = await post({ op: "browser:open", url: val("browserUrl"), headed: $("browserHeaded").checked });
+  return () => {
+    browserPendingReview = null;
+    renderBrowserSession(out.session);
+  };
+});
+
+/* ---------- Local Code lab ---------- */
+let codelabSessionId = null;
+async function loadCodelabStatus() {
+  const out = await post({ op: "codelab:list" });
+  $("codelabStatus").textContent = out.sandbox
+    ? "Sandbox ready (bubblewrap, no network, cleared environment)."
+    : "Bubblewrap is unavailable; Code lab will not execute unsandboxed.";
+  if (codelabSessionId && !out.sessions.some((session) => session.id === codelabSessionId)) codelabSessionId = null;
+}
+function renderCodelabDiff(diff) {
+  const box = $("codelabResult");
+  box.replaceChildren();
+  add(box, "h3", diff ? "Diff since last run" : "No previous code in this session");
+  for (const line of diff?.lines || []) {
+    const node = add(box, "div", line);
+    node.className = "diff-line " + (line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "");
+  }
+}
+function renderCodelabResult(out) {
+  const box = $("codelabResult");
+  box.replaceChildren();
+  if (out.diff?.changed) {
+    add(box, "h3", "Diff since last run");
+    for (const line of out.diff.lines || []) {
+      const node = add(box, "div", line);
+      node.className = "diff-line " + (line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "");
+    }
+  }
+  add(box, "h3", out.result || "Result");
+  add(box, "p", `Exit ${out.exitCode ?? "none"} · ${out.durationMs ?? 0} ms${out.timedOut ? " · timed out" : ""}${out.truncated ? " · output truncated" : ""}`);
+  if (out.diagnostics?.length) {
+    add(box, "h4", "Diagnostics");
+    for (const item of out.diagnostics) add(box, "p", item.message);
+  }
+  add(box, "h4", "Standard output");
+  add(box, "pre", out.stdout || "(empty)");
+  add(box, "h4", "Standard error");
+  add(box, "pre", out.stderr || "(empty)");
+  if (out.files?.length) {
+    add(box, "h4", "Session files");
+    for (const file of out.files) {
+      const row = addClass(box, "div", "card");
+      add(row, "p", `${file.name} · ${file.size} bytes` + (file.omitted ? " · " + file.reason : ""));
+      if (file.text !== undefined) add(row, "pre", file.text);
+      const download = add(row, "button", "Download " + file.name);
+      download.type = "button";
+      download.className = "secondary";
+      download.onclick = () => run(async () => {
+        const fetched = await post({ op: "codelab:file", sessionId: codelabSessionId, name: file.name });
+        return () => {
+          const bytes = Uint8Array.from(atob(fetched.base64), (c) => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = file.name;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        };
+      });
+    }
+  }
+}
+on("codelabForm", async () => {
+  if (!codelabSessionId) codelabSessionId = crypto.randomUUID();
+  let files = [];
+  if (val("codelabFiles")) {
+    try { files = JSON.parse($("codelabFiles").value); }
+    catch { throw Error("Input files must be a JSON array of {name, content}."); }
+  }
+  const out = await post({ op: "codelab:run", sessionId: codelabSessionId, language: val("codelabLanguage"), code: $("codelabCode").value, stdin: $("codelabStdin").value, files });
+  return () => renderCodelabResult(out);
+});
+$("codelabPreview").onclick = () => {
+  if (!codelabSessionId) return notice("Run the code once before previewing a diff.");
+  void run(async () => {
+    const out = await post({ op: "codelab:preview", sessionId: codelabSessionId, language: val("codelabLanguage"), code: $("codelabCode").value });
+    return () => renderCodelabDiff(out.diff);
+  });
+};
+$("codelabCancel").onclick = () => {
+  if (!codelabSessionId) return notice("No Code lab session.");
+  void run(async () => {
+    const out = await post({ op: "codelab:cancel", sessionId: codelabSessionId });
+    return () => notice(out.result);
+  });
+};
+$("codelabClose").onclick = () => {
+  if (!codelabSessionId) return notice("No Code lab session.");
+  void run(async () => {
+    await post({ op: "codelab:close", sessionId: codelabSessionId });
+    codelabSessionId = null;
+    $("codelabResult").replaceChildren();
+    notice("Code lab session closed and files removed.");
+  });
+};
+
+/* ---------- Settings, audit log, tool registry and task list ---------- */
+function settingsStatus(text) {
+  $("settingsStatus").textContent = text;
+  $("settingsStatus").focus({ preventScroll: true });
+}
+function renderToolRegistry(tools) {
+  const box = $("toolRegistry");
+  box.replaceChildren();
+  for (const tool of tools) {
+    const row = addClass(box, "div", "card");
+    add(row, "strong", `${tool.title} · ${tool.kind}${tool.approval === "explicit" ? " · approval" : ""}`);
+    add(row, "p", `${tool.id} · ${tool.service} · ${tool.sensitivity} · ${tool.available ? "available" : tool.unavailableReason}`);
+    add(row, "p", `Permissions: ${tool.permissions.join(", ")} · Limits: ${tool.limits.timeoutMs} ms, ${tool.limits.maxOutputBytes} bytes`);
+    add(row, "p", `Verification: ${tool.verification}`);
+  }
+}
+function renderTaskList(tasks) {
+  const box = $("taskList");
+  box.replaceChildren();
+  if (!tasks.length) {
+    add(box, "p", "No agent tasks yet.");
+    return;
+  }
+  for (const task of tasks) {
+    const row = addClass(box, "div", "actions");
+    const open = add(row, "button", `${task.title} · ${task.status}`);
+    open.type = "button";
+    open.onclick = () => run(() => openTask(task.id));
+    const remove = add(row, "button", "Delete");
+    remove.type = "button";
+    remove.className = "secondary";
+    remove.onclick = () => { if (confirm("Delete this task?")) void run(() => deleteTask(task.id).then(loadSettings)); };
+  }
+}
+function renderAudit(events) {
+  const box = $("auditList");
+  box.replaceChildren();
+  if (!events.length) {
+    add(box, "p", "No audit events yet.");
+    return;
+  }
+  for (const event of events)
+    add(box, "div", `${when(event.created)} · ${event.action} · ${event.outcome}${event.subject ? " · " + event.subject : ""}${event.detail ? " · " + event.detail : ""}`);
+}
+async function loadSettings() {
+  const [tools, tasks, audit] = await Promise.all([post({ op: "tools:list" }), post({ op: "agent:list" }), post({ op: "audit:list", limit: 50 })]);
+  renderToolRegistry(tools.tools);
+  renderTaskList(tasks.tasks);
+  renderAudit(audit.events);
+}
+$("settingsClearConversations").onclick = () => {
+  if (!confirm("Delete all saved chats for this workspace?")) return;
+  void run(async () => {
+    const out = await post({ op: "conversation:clear" });
+    await loadConversationList();
+    return () => settingsStatus(`Deleted ${out.cleared} saved chats.`);
+  });
+};
+$("settingsRefreshAudit").onclick = () => run(async () => {
+  const out = await post({ op: "audit:list", limit: 50 });
+  return () => renderAudit(out.events);
+});
+$("settingsExportAudit").onclick = () => run(async () => {
+  const out = await post({ op: "audit:list", limit: 100 });
+  return () => {
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "account-desk-audit.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    settingsStatus("Audit log exported.");
+  };
+});
+
+/* ---------- Skills manifest import (data only) ---------- */
+on("skillImport", async () => {
+  let manifest;
+  try { manifest = JSON.parse($("skillManifest").value); }
+  catch { throw Error("Enter valid JSON for the manifest."); }
+  const allowedKeys = ["name", "description", "permissions", "tools", "destinations", "examples"];
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || Object.keys(manifest).some((key) => !allowedKeys.includes(key)))
+    throw Error("Only name, description, permissions, tools, destinations and examples are accepted. Script fields are rejected.");
+  await skillRequest("save", {
+    name: manifest.name, description: manifest.description,
+    permissions: Array.isArray(manifest.permissions) ? manifest.permissions : [],
+    tools: Array.isArray(manifest.tools) ? manifest.tools : [],
+    destinations: Array.isArray(manifest.destinations) ? manifest.destinations : [],
+    examples: Array.isArray(manifest.examples) ? manifest.examples : [],
+  });
+  $("skillManifest").value = "";
+  await loadSkills();
+  skillStatus("Manifest imported as data. Nothing was executed.", true);
+  return () => $("skillName").focus();
+});
+
+updateComposerControls();
+renderConversation();
