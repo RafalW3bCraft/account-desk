@@ -1,4 +1,6 @@
 import "./build.mjs";
+import { readGmail, GmailReadError } from "./gmail-read.mjs";
+import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
@@ -111,30 +113,6 @@ async function execute(method, a, token) {
       },
     );
   }
-  if (method === "search_emails") {
-    const data = await call(
-      mail + "/messages?maxResults=5&q=" + encodeURIComponent(a.query),
-      token,
-    );
-    const emails = await Promise.all(
-      (data.messages || []).slice(0, 5).map(async (m) => {
-        const item = await call(
-          mail +
-            "/messages/" +
-            encodeURIComponent(m.id) +
-            "?format=metadata&metadataHeaders=Subject",
-          token,
-        );
-        return {
-          subject: item.payload?.headers?.find(
-            (h) => h.name.toLowerCase() === "subject",
-          )?.value,
-          snippet: item.snippet,
-        };
-      }),
-    );
-    return { emails };
-  }
   if (method === "create_draft" || method === "send_email") {
     const mailbox = await call(mail + "/profile?fields=emailAddress", token);
     if (mailbox.emailAddress !== a.from_address)
@@ -178,6 +156,36 @@ async function execute(method, a, token) {
   }
   throw Error("Unsupported action.");
 }
+async function gmailRead(method, args, token) {
+  // Each request has its own deadline; the overall read is also bounded.
+  const deadline = AbortSignal.timeout(20000);
+  try {
+    const structuredContent = await readGmail(async (url) => {
+      const response = await fetch(url, {
+        headers: { accept: "application/json", authorization: "Bearer " + token },
+        redirect: "error",
+        signal: deadline,
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 401) throw new GmailReadError("Gmail access expired. Reconnect in Connections.");
+        if (response.status === 403) throw new GmailReadError("Gmail denied this read. Check your account and required read scope.");
+        if (response.status === 429) throw new RateLimited("Gmail quota reached. Wait, then try again.");
+        if (response.status === 404) throw new GmailReadError("Message or thread unavailable. Search again.");
+        throw new GmailReadError("Gmail could not complete the read. Try again later.");
+      }
+      return payload(response);
+    }, method, args);
+    return { status: "success", result: { structuredContent } };
+  } catch (error) {
+    const message = deadline.aborted ? "Gmail read timed out. Try again."
+      : error instanceof RateLimited || error instanceof GmailReadError ? error.message
+      : error instanceof AssistantError && error.message === "Response exceeds the size limit."
+        ? "Gmail response exceeds the read limit. Open the thread in Gmail to see its full content."
+        : "Gmail read unavailable. Check your connection and try again.";
+    return { status: "local_gmail_read_failed", message };
+  }
+}
 function localConnection(provider, override) {
   return {
     async invoke(_id, method, args) {
@@ -189,6 +197,7 @@ function localConnection(provider, override) {
         (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
       if (service === "google" && !token)
         return { status: "reauthentication_required" };
+      if (method === "search_emails" || method === "get_thread") return gmailRead(method, args, token);
       const structuredContent = await execute(method, args, token);
       return { status: "success", result: { structuredContent } };
     },

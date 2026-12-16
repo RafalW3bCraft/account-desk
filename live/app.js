@@ -516,7 +516,7 @@ async function post(data) {
   if (access?.local) {
     if (data.op === "repo" && keys.GitHub) data.key = key("GitHub");
     if (
-      (["mail", "free", "identity"].includes(data.op) ||
+      (["mail", "mailThread", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
           ["event", "send", "draft"].includes(data.kind))) &&
       keys.Google
@@ -689,9 +689,54 @@ on("activity", () =>
     "GitHub · " + val("repository"),
   ),
 );
-on("search", () =>
-  read({ op: "mail", query: val("query") }, "Gmail · " + val("query")),
-);
+async function searchMail(query, pageToken, account) {
+  const out = await post({ op: "mail", query, pageToken, account });
+  return () => {
+    if (!out.mailPage) return display(out, "Gmail · " + query);
+    reset();
+    const box = $("output");
+    box.hidden = false;
+    add(box, "h2", "Gmail · " + query);
+    const mail = out.mailPage;
+    add(box, "p", "Mailbox: " + mail.account);
+    if (!mail.emails.length) add(box, "p", "No matching email on this page.");
+    for (const entry of mail.emails) {
+      const item = add(box, "article", "");
+      add(item, "h3", entry.subject || "(No subject)");
+      add(item, "p", entry.snippet || "No preview available.");
+      const open = add(item, "button", "Open thread");
+      open.type = "button";
+      open.setAttribute("aria-label", "Open thread: " + (entry.subject || "(No subject)"));
+      open.onclick = () => run(async () => {
+        const {thread} = await post({op:"mailThread",id:entry.threadId,account:mail.account});
+        return () => {
+          const previous = add(box, "section", "");
+          previous.className = "mail-thread";
+          for (const old of box.querySelectorAll(".mail-thread")) if (old !== previous) old.remove();
+          const heading = add(previous, "h3", "Thread · " + (entry.subject || "(No subject)"));
+          heading.tabIndex = -1;
+          add(previous, "p", "Mailbox: " + thread.account + " · Thread ID: " + thread.id);
+          if (thread.incomplete) add(previous, "p", "Some messages or body parts are omitted. Open Gmail for the complete thread.");
+          for (const message of thread.messages) {
+            add(previous, "h4", message.subject || "(No subject)");
+            add(previous, "p", [message.from || "Unknown sender", message.date ? when(message.date) : "Unknown date", message.id].join(" · "));
+            add(previous, "pre", message.body || "No supported text body was returned.");
+            for (const file of message.attachments) add(previous, "p", `Attachment (not opened): ${file.filename} · ${file.mimeType}${file.size === null ? "" : ` · ${file.size} bytes`}`);
+          }
+          link(previous, "Open Gmail ↗", "https://mail.google.com/");
+          heading.focus();
+        };
+      });
+    }
+    if (mail.nextPageToken) {
+      const next = add(box, "button", "Next page");
+      next.type = "button";
+      next.onclick = () => run(() => searchMail(query, mail.nextPageToken, mail.account));
+    }
+    box.focus();
+  };
+}
+on("search", () => searchMail(val("query")));
 let past = [];
 let catalog = null;
 function modelForTask() {

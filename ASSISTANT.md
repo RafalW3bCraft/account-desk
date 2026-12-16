@@ -85,3 +85,16 @@ Open **Connections** and set only the keys you need. Choose **Apply settings**. 
 4. Check **Activity receipts**. **Show unresolved only** includes pending and uncertain attempts across the entire account history. Use **Older receipts** beyond the first 30 and check the time and reference before confirming. Verify the account when opening Gmail or Calendar in a new tab. Confirmed results have a provider response. If an action is uncertain, inspect the actual destination before acting. Only mark a record verified when you found the completed action. The log does not automatically release a blocked attempt. **Cancel** revokes the current unclaimed review on the server. Editing or leaving a form hides its approval locally. Unused server approvals expire after five minutes.
 
 Data stored by the live ledger includes owner ID, action type, timestamps, hashes, random nonce, status and receipt identifiers. The server does not intentionally persist API keys, email bodies or generated media in the ledger. Protect the SQLite database and treat identifiers and hashes as private. Local records belong to a single operating environment. Do not connect multiple operators to the same local workspace.
+
+### Thread reads in the local Inbox
+
+Local Gmail search shows the mailbox identity and opens up to five search
+results per page (matching messages in the same thread are grouped on each
+page). Open a thread to read text from its latest ten messages. The reader
+prefers plain text in MIME alternatives, presents HTML fallbacks only as
+inert text, and lists attachment metadata without downloading attachments.
+The reader reports omitted or truncated body content; use Gmail directly for
+complete content or attachments. A changed mailbox invalidates pagination and
+thread selection. This path uses the existing local access-token setup and
+requires Gmail profile and message read access; it does not add OAuth sign-in,
+modify message read status, send a reply, or alter the hosted Inbox.

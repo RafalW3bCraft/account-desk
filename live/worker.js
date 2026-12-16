@@ -84,6 +84,8 @@ async function invoke(ctx, key, method, args) {
     throw new AssistantError("Workspace connection unavailable.");
   }
   if (raw?.status === "reauthentication_required") throw new Consent();
+  if (raw?.status === "local_gmail_read_failed" && ctx.props.localConnection)
+    throw new AssistantError(field(raw.message, 240));
   if (raw?.status !== "success" || raw.result?.isError) {
     const reason = new Map([
       ["permission_denied", "Access denied by workspace or provider."],
@@ -617,7 +619,7 @@ async function handle(env, ctx, owner, d) {
   if (env.DESK_LOCAL === true && d.key) {
     const git = d.op === "repo";
     const google =
-      ["mail", "free", "identity"].includes(d.op) ||
+      ["mail", "mailThread", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
         ["event", "send", "draft"].includes(d.kind));
     if (git || google) {
@@ -843,11 +845,24 @@ async function handle(env, ctx, owner, d) {
     const account = await googleIdentity(ctx, d.service);
     return json({ result: account });
   }
+  if (d.op === "mailThread") {
+    check(env.DESK_LOCAL === true, "Thread opening is currently available in the local workspace only.");
+    check(typeof d.id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(d.id), "Select a valid thread.");
+    const account = field(d.account, 250);
+    const thread = await invoke(ctx, "mail", "get_thread", { id: d.id, account });
+    check(thread?.id === d.id && thread.account === account && Array.isArray(thread.messages), "Thread unavailable. Search again.");
+    return json({ thread });
+  }
   if (d.op === "mail") {
+    if (env.DESK_LOCAL && d.pageToken)
+      check(typeof d.account === "string" && d.account.trim(), "Search again before opening another page.");
     const r = await invoke(ctx, "mail", "search_emails", {
       query: field(d.query, 300),
       max_results: 5,
+      ...(env.DESK_LOCAL && d.account ? { account: field(d.account, 250) } : {}),
+      ...(env.DESK_LOCAL && d.pageToken ? { pageToken: field(d.pageToken, 512) } : {}),
     });
+    if (env.DESK_LOCAL && d.pageToken) check(d.account && r.account === d.account, "Mailbox changed. Search again.");
     check(Array.isArray(r.emails), "Could not read mail.");
     return json({
       result:
@@ -858,6 +873,7 @@ async function handle(env, ctx, owner, d) {
           )
           .join("\n\n") || "No matching email.",
       link: "https://mail.google.com/",
+      ...(env.DESK_LOCAL && r.account ? { mailPage: { account: r.account, emails: r.emails, nextPageToken: r.nextPageToken } } : {}),
     });
   }
   if (d.op === "free") {
