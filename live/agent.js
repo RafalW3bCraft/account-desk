@@ -348,6 +348,8 @@ async function callOp(services, owner, data) {
     try { body = await res.json(); } catch { body = { error: "Unreadable response." }; }
     return { status: res.status, body };
   } catch (err) {
+    if (err?.constructor?.name === "Consent")
+      return { status: 401, body: { error: "Connect the required account in Connections, then retry this task.", connect: true } };
     return { status: err instanceof AssistantError ? 422 : (Number.isSafeInteger(err?.status) ? err.status : 502), body: { error: err?.message || "Operation failed." } };
   }
 }
@@ -750,6 +752,12 @@ export async function agentAPI(db, owner, data, now, services) {
   if (op === "run" || op === "resume") {
     if (task.status === "completed") return { task: taskView(task) };
     if (task.status === "waiting_input") return { task: taskView(task) };
+    if (op === "resume" && task.status === "blocked" && !task.state.stale) {
+      for (const step of task.steps) if (step.status === "failed") { step.status = "pending"; step.error = null; step.attempts = 0; }
+      task.state.blockedReason = null;
+      task.status = "planned";
+      if (!(await persist(db, owner, task, now))) throw conflict();
+    }
     if (task.status === "planned" || task.status === "running") await runReads(db, owner, task, services, now);
     return { task: taskView(await loadTask(db, owner, task.id, now) || task) };
   }

@@ -78,7 +78,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .chips { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.74rem; font-weight: 650; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .chip.on { background: #e3f6d0; border-color: #b8df96; }
-.chip.off { background: #f1f3f1; color: #63756f; }
+.chip.off { background: #f1f3f1; color: #465a53; }
 .chip.warn { background: #fff4d6; border-color: #e8cf8c; color: var(--warn); }
 .chip.err { background: #fde8e8; border-color: #efb3b3; color: var(--danger); }
 
@@ -197,6 +197,7 @@ caption { text-align: left; font-weight: 600; padding: 0.25rem 0; }
   .route { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
+  button, .actions a { min-height: 44px; }
   section { padding: 0.85rem; border-radius: 12px; }
   .topbar { padding: 0.55rem 0.7rem; }
   .turn.user { max-width: 96%; }

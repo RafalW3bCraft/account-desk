@@ -2439,6 +2439,7 @@ function updateComposerControls() {
   $("regenerate").hidden = !lastGoal;
   $("followUp").hidden = !activeTask || activeTask.status !== "completed";
   $("saveChat").hidden = !hasConversation;
+  $("renameChat").hidden = !conversationId;
   $("clearConversation").hidden = !hasConversation;
 }
 function renderTaskCard(holder, task) {
@@ -2561,6 +2562,18 @@ function renderTaskCard(holder, task) {
     }
   }
   const actions = addClass(card, "div", "turn-actions");
+  if (task.status === "blocked" && !task.stale) {
+    const resume = add(actions, "button", "Resume task");
+    resume.type = "button";
+    resume.className = "secondary";
+    resume.onclick = () => run(async () => {
+      const out = await post({ op: "agent:resume", id: task.id });
+      cacheTask(out.task);
+      rerenderTask(task.id);
+      updateComposerControls();
+      return () => agentStatus("Task resumed from the failed step.");
+    });
+  }
   if (!["cancelled", "completed"].includes(task.status)) {
     const cancel = add(actions, "button", "Cancel task");
     cancel.type = "button";
@@ -2721,6 +2734,7 @@ async function saveChat() {
   conversationId = out.conversation.id;
   $("conversationMode").textContent = "SAVED CHAT";
   await loadConversationList(val("historySearch"));
+  updateComposerControls();
   return () => notice("Chat saved to Recent work.");
 }
 async function openConversation(id) {
@@ -2815,7 +2829,13 @@ $("sidebarToggle").onclick = () => {
 };
 $("sidebarBackdrop").onclick = () => closeSidebar();
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && $("appShell").classList.contains("sidebar-open")) closeSidebar();
+  if (event.key !== "Escape") return;
+  if ($("appShell").classList.contains("sidebar-open")) { closeSidebar(); return; }
+  if (!$("approval").hidden) {
+    dismiss();
+    notice("Review closed locally. The server approval expires within five minutes.");
+    $("prompt").focus();
+  }
 });
 $("newTask").onclick = () => {
   if (conversation.length && !confirm("Start a new task? The current temporary chat will be cleared.")) return;
@@ -2862,6 +2882,17 @@ $("followUp").onclick = () => {
   $("prompt").focus();
 };
 $("saveChat").onclick = () => run(saveChat);
+$("renameChat").onclick = () => {
+  if (!conversationId) return notice("Save this chat before renaming it.");
+  const title = window.prompt("Chat name", $("conversationTitle").textContent || "Conversation");
+  if (!title || !title.trim()) return;
+  void run(async () => {
+    const out = await post({ op: "conversation:rename", id: conversationId, title: title.trim().slice(0, 120) });
+    $("conversationTitle").textContent = out.conversation.title;
+    await loadConversationList(val("historySearch"));
+    return () => notice("Chat renamed.");
+  });
+};
 $("conversation").addEventListener("click", (event) => {
   const chip = event.target.closest("[data-example]");
   if (!chip) return;

@@ -247,3 +247,46 @@ test("an interrupted conversation save is reported as incomplete instead of part
   assert.equal(incomplete.status, 409);
   assert.match((await incomplete.json()).error, /incomplete/i);
 });
+
+test("agent surfaces an actionable connection message when a provider requires consent", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { agentAPI } = await import("../live/agent.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const file of readdirSync("drizzle").sort()) db.exec(readFileSync("drizzle/" + file, "utf8"));
+  const DB = { prepare(sql) { const st = db.prepare(sql); return { bind(...args) { return { first: () => st.get(...args), all: () => ({ results: st.all(...args) }), run: () => ({ meta: { changes: st.run(...args).changes } }) }; } }; } };
+  class Consent extends Error {}
+  const services = { env: { DESK_LOCAL: true }, ctx: {}, async handle() { throw new Consent(); } };
+  const result = await agentAPI(DB, "A", { op: "agent:start", goal: "Find a free time next week", zone: "UTC", start: nextMonday() }, Date.now(), services);
+  assert.equal(result.task.status, "blocked");
+  assert.match(result.task.steps[0].error, /Connect the required account/i);
+});
+
+test("a blocked task resumes after the connection becomes available", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { agentAPI } = await import("../live/agent.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  for (const file of readdirSync("drizzle").sort()) db.exec(readFileSync("drizzle/" + file, "utf8"));
+  const DB = { prepare(sql) { const st = db.prepare(sql); return { bind(...args) { return { first: () => st.get(...args), all: () => ({ results: st.all(...args) }), run: () => ({ meta: { changes: st.run(...args).changes } }) }; } }; } };
+  class Consent extends Error {}
+  let connected = false;
+  const services = {
+    env: { DESK_LOCAL: true }, ctx: {},
+    async handle(_env, _ctx, _owner, data) {
+      if (data.op === "free") {
+        if (!connected) throw new Consent();
+        return Response.json({ slots: [nextMonday(), new Date(Date.parse(nextMonday()) + 1800000).toISOString()], calendarAccount: account, zone: "UTC", result: "ok" });
+      }
+      throw Error("Unexpected op " + data.op);
+    },
+  };
+  const started = await agentAPI(DB, "A", { op: "agent:start", goal: "Find a free time next week", zone: "UTC", start: nextMonday() }, Date.now(), services);
+  assert.equal(started.task.status, "blocked");
+  connected = true;
+  const resumed = await agentAPI(DB, "A", { op: "agent:resume", id: started.task.id }, Date.now(), services);
+  assert.equal(resumed.task.status, "completed");
+  assert.equal(resumed.task.steps[0].attempts, 1);
+});

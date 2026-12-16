@@ -151,6 +151,10 @@ try {
     await click("Save chat");
     await visible("Chat saved to Recent work.");
     assert.ok((await page.locator("#conversationList").textContent()).includes("Find the latest message"));
+    page.once("dialog", (dialog) => dialog.accept("Renamed Cedar follow-up"));
+    await click("Rename");
+    await visible("Chat renamed.");
+    assert.equal(await page.locator("#conversationTitle").textContent(), "Renamed Cedar follow-up");
   });
 
   await step("saved chat and recent task survive reload and server restart", async () => {
@@ -158,7 +162,7 @@ try {
     await start();
     await page.goto(base);
     await visible("Recent work");
-    await page.locator("#conversationList").getByRole("button", { name: /Find the latest message/ }).first().click();
+    await page.locator("#conversationList").getByRole("button", { name: /Renamed Cedar follow-up/ }).first().click();
     await page.locator("#conversationMode").filter({ hasText: "SAVED CHAT" }).waitFor({ state: "visible", timeout: 10000 });
     await page.locator("#conversation .turn.user").first().waitFor({ state: "visible" });
     await page.locator("#recentTasks").getByRole("button").first().click();
@@ -179,7 +183,7 @@ try {
     await page.locator("#prompt").fill("Write a marketing strategy");
     await click("Plan & act");
     await visible("I can plan these workflows without a model");
-    await page.locator("#recentTasks").getByText(/Unsupported request/).waitFor({ state: "visible", timeout: 10000 });
+    await page.locator("#recentTasks").getByText(/Unsupported request/).first().waitFor({ state: "visible", timeout: 10000 });
   });
 
   await step("memory can be saved, searched, previewed, added to the composer and cleared", async () => {
@@ -247,6 +251,11 @@ try {
     await page.getByRole("button", { name: "Reopen draft", exact: true }).first().click();
     await visible("Editing saved draft");
     await page.locator("#body").fill("Updated draft body from the workspace test.");
+    await click("Review draft update");
+    await page.locator("#approval").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await page.locator("#approval").waitFor({ state: "hidden" });
+    await visible("Review closed locally.");
     await click("Review draft update");
     await click("Update saved Gmail draft");
     await visible("Draft updated and read back.");
