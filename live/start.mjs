@@ -6,6 +6,8 @@ import { readSheetSnapshot, updateSheetRow } from "./sheets-update.mjs";
 import { appendDoc, appendSheetRow, replaceDocText, createDriveDoc, updateCalendarEvent, deleteCalendarEvent } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { readGmailExtras, writeGmailDraft } from "./gmail-drafts.mjs";
+import { codelabAPI } from "./codelab.mjs";
+import { browserAPI } from "./browser-runner.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
@@ -202,6 +204,17 @@ function localConnection(provider, override) {
   };
 }
 const CONNECTORS = localConnection();
+async function localOps(d, _owner, _env, now) {
+  if (typeof d.op === "string" && d.op.startsWith("codelab:")) {
+    if (isPractice) return { status: 403, error: "Code lab is unavailable in practice mode." };
+    return await codelabAPI(d, now);
+  }
+  if (typeof d.op === "string" && d.op.startsWith("browser:")) {
+    if (isPractice) return { status: 403, error: "Browser automation is unavailable in practice mode." };
+    return await browserAPI(d, env);
+  }
+  return { status: 404, error: "Unavailable local operation." };
+}
 const port = Number(env.PORT || 5173);
 const host = "127.0.0.1:" + port;
 const secret = randomBytes(32).toString("hex");
@@ -252,7 +265,7 @@ const server = createServer(async (req, res) => {
         : {}),
     });
     const result = await app.fetch(r, runtime, {
-      props: { CONNECTORS, localConnection },
+      props: { CONNECTORS, localConnection, localOps },
     });
     res.writeHead(result.status, Object.fromEntries(result.headers));
     res.end(new Uint8Array(await result.arrayBuffer()));

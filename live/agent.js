@@ -15,6 +15,7 @@ const readTools = new Set(["gmail.search", "gmail.thread", "gmail.drafts", "driv
 
 const toolKind = (id) => getTool(id)?.kind || "read";
 const isRead = (id) => readTools.has(id) || toolKind(id) === "read";
+const isAuto = (id) => isRead(id) || id === "codelab.run";
 
 function defaultStart(now) {
   const step = 30 * 60000;
@@ -336,7 +337,16 @@ async function executeRead(step, task, services, owner, now) {
   else if (tool === "github.handoff") op = { op: "builtin", message: { jsonrpc: "2.0", id: crypto.randomUUID(), method: "tools/call", params: { name: "project_handoff", arguments: { repository: step.input.repository } } } };
   else if (tool === "memory.search") op = { op: "memory:list", query: step.input.query || "" };
   else if (tool === "skills.catalog") op = { op: "skills:catalog", query: step.input.query || "" };
-  else if (tool === "browser.inspect") op = { op: "browser:inspect", url: step.input.url };
+  else if (tool === "browser.inspect") {
+    const opened = await callOp(services, owner, { op: "browser:open", url: step.input.url });
+    if (opened.status === 200 && opened.body.session) {
+      const s = opened.body.session;
+      await callOp(services, owner, { op: "browser:close", sessionId: s.sessionId });
+      return { ok: true, output: { url: s.url, title: s.title, text: s.text, links: s.links, buttons: s.buttons, fields: s.fields, history: s.history }, attempts: 1 };
+    }
+    return { ok: false, error: opened.body?.error || "Browser inspection unavailable.", attempts: 1 };
+  }
+  else if (tool === "codelab.run") op = { op: "codelab:run", sessionId: crypto.randomUUID(), language: step.input.language, code: step.input.code, stdin: step.input.stdin || "" };
   else return { ok: false, error: "This read tool is not connected to the agent yet.", attempts: 1 };
   const toolDef = getTool(tool);
   validateToolInput(toolDef, step.input);
@@ -448,6 +458,9 @@ async function applyReadResult(db, owner, task, step, output, now) {
   if (tool === "browser.inspect") {
     await addEvidence(db, owner, task, step.id, { source_type: "browser", source_id: output.url || inputs.url, title: output.title || "Web page", url: output.url || inputs.url, revision: "", excerpt: String(output.text || "").slice(0, 600) }, now);
   }
+  if (tool === "codelab.run") {
+    await addEvidence(db, owner, task, step.id, { source_type: "codelab", source_id: output.session?.id || "run", title: "Code lab run", revision: "", excerpt: String(output.stdout || output.result || "").slice(0, 600) }, now);
+  }
 }
 
 function nextDependent(task, stepId) {
@@ -456,14 +469,14 @@ function nextDependent(task, stepId) {
 }
 
 async function finalizeReads(db, owner, task, now) {
-  const reads = task.steps.filter((step) => isRead(step.tool));
+  const reads = task.steps.filter((step) => isAuto(step.tool));
   if (reads.some((step) => step.status !== "completed")) {
     if (task.steps.some((step) => step.status === "blocked" || step.status === "failed")) task.status = "blocked";
     else if (task.state.pendingSelect) task.status = "waiting_input";
     return;
   }
   if (task.state.blockedReason) { task.status = "blocked"; return; }
-  const writes = task.steps.filter((step) => !isRead(step.tool) && step.tool !== "codelab.run");
+  const writes = task.steps.filter((step) => !isAuto(step.tool));
   if (!writes.length) { task.status = "completed"; return; }
   let waiting = false, blocked = false;
   for (const step of writes) {
@@ -503,7 +516,7 @@ async function runReads(db, owner, task, services, now) {
   task.state.blockedReason = task.state.blockedReason || null;
   for (let pass = 0; pass < 16; pass++) {
     if (task.state.pendingSelect) { task.status = "waiting_input"; return; }
-    const ready = task.steps.filter((step) => step.status === "pending" && isRead(step.tool) && step.dependsOn.every((dep) => stepById(task, dep)?.status === "completed"));
+    const ready = task.steps.filter((step) => step.status === "pending" && isAuto(step.tool) && step.dependsOn.every((dep) => stepById(task, dep)?.status === "completed"));
     if (!ready.length) break;
     const runnable = [];
     for (const step of ready) {
@@ -593,7 +606,7 @@ async function approveWrite(db, owner, task, step, services, now, nonce, key) {
     step.output = { ...step.output, nonce: null, receipt: res.body.id || null, result: res.body.result || "Confirmed by provider.", completedAt: now };
     step.finished = now;
     task.state.stale = null;
-    const writes = task.steps.filter((item) => !isRead(item.tool) && item.tool !== "codelab.run");
+    const writes = task.steps.filter((item) => !isAuto(item.tool));
     task.status = writes.every((item) => item.status === "completed") ? "completed" : "waiting_approval";
     if (!(await persist(db, owner, task, now))) throw conflict();
     await recordAudit(db, owner, "agent.approve", "success", step.tool, "task " + task.id, now);
@@ -603,7 +616,7 @@ async function approveWrite(db, owner, task, step, services, now, nonce, key) {
   step.output = { ...step.output, nonce: null };
   step.status = "blocked"; step.error = message;
   task.state.stale = { stepId: step.id, reason: message, at: now };
-  const writes = task.steps.filter((item) => !isRead(item.tool) && item.tool !== "codelab.run");
+  const writes = task.steps.filter((item) => !isAuto(item.tool));
   task.status = writes.some((item) => item.status === "pending") ? "waiting_approval" : "blocked";
   if (!(await persist(db, owner, task, now))) throw conflict();
   await recordAudit(db, owner, "agent.approve", res.status >= 500 ? "held" : "denied", step.tool, message.slice(0, 200), now);
@@ -710,8 +723,8 @@ export async function agentAPI(db, owner, data, now, services) {
     return { task: taskView(await loadTask(db, owner, task.id, now) || task) };
   }
   if (op === "replan") {
-    const blocked = task.steps.filter((step) => !isRead(step.tool) && ["blocked", "failed"].includes(step.status));
-    const targets = blocked.length ? blocked : task.steps.filter((step) => !isRead(step.tool) && step.status !== "completed");
+    const blocked = task.steps.filter((step) => !isAuto(step.tool) && ["blocked", "failed"].includes(step.status));
+    const targets = blocked.length ? blocked : task.steps.filter((step) => !isAuto(step.tool) && step.status !== "completed");
     if (!targets.length) return fail(409, "There are no affected steps to replan.");
     const affected = new Set(targets.map((step) => step.id));
     const reset = new Set(affected);

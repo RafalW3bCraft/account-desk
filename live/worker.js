@@ -797,9 +797,10 @@ async function handle(env, ctx, owner, d, internal = false) {
     };
     return json({ tools: registrySnapshot(availability), correlationId: crypto.randomUUID() });
   }
-  if (typeof d.op === "string" && /^(browser:|codelab:|oauth:|draftList|draftRead|attachment)/.test(d.op)) {
+  if (typeof d.op === "string" && /^(browser:|codelab:|oauth:)/.test(d.op)) {
     check(env.DESK_LOCAL === true && ctx?.props?.localOps, "This local-only operation requires the local workspace.");
     const out = await ctx.props.localOps(d, owner, env, now);
+    if (d.op === "browser:approve" && !out.status) await recordAudit(db, owner, "browser.approve", "success", "browser", "", now);
     return json(out, out.status || 200);
   }
   if (d.op === "builtin") {
