@@ -20,7 +20,14 @@ In the single-user local edition, you can enter a GitHub read token or a Google 
 | Variable | Purpose |
 | --- | --- |
 | DESK_GITHUB_TOKEN | Optional scoped read token for private repositories. Public activity works without a token where GitHub permits it. |
-| DESK_GOOGLE_TOKEN | OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail search and profile access, compose or send, calendar availability and event creation. Local Gmail search needs a scope that permits queries, such as gmail.readonly. Local drafts and sending require Gmail profile access. The primary calendar check and booking require calendar list read access, such as calendar.calendarlist.readonly, alongside the permissions needed for availability and event creation. A Google API key alone cannot authorize a mailbox. |
+| DESK_GOOGLE_TOKEN | Optional OAuth user access token for Gmail and Google Calendar. Select the least permissions required for Gmail search and profile access, compose or send, calendar availability and event creation. Local Gmail search needs a scope that permits queries, such as gmail.readonly. Local drafts and sending require Gmail profile access. The primary calendar check and booking require calendar list read access, such as calendar.calendarlist.readonly, alongside the permissions needed for availability and event creation. A Google API key alone cannot authorize a mailbox. |
+| DESK_GOOGLE_CLIENT_ID, DESK_GOOGLE_CLIENT_SECRET | Optional Google OAuth client for the local PKCE sign-in flow. Register `http://127.0.0.1:5173/oauth/google/callback` (or DESK_OAUTH_REDIRECT) as an authorized redirect URI. The secret is optional for a public client using PKCE. Tokens are stored in `.local/oauth-google.json` with mode 0600. |
+| DESK_OAUTH_REDIRECT | Override the local OAuth callback URL. It must stay on `http://127.0.0.1`. |
+| DESK_GOOGLE_SCOPES | Optional space-separated scope override for the local OAuth flow. |
+| DESK_BROWSER_ALLOWED_ORIGINS | Comma-separated HTTPS origins the isolated browser runner may visit in addition to the initial page origin. |
+| DESK_BROWSER_TEST_ORIGINS | Comma-separated loopback HTTP origins allowed only for controlled local tests. |
+| DESK_BROWSER_ENGINE | `chromium` (default) or `firefox` for the local browser runner. |
+| DESK_HEADED | Set to 1 to open browser runner sessions in a visible window (required for manual sign-in takeover). |
 | DESK_OPEN | Set to 1 for browser launch on local startup. |
 | DESK_SLACK_CHANNEL | Slack channel ID authorized for reads and posts. |
 | DESK_NOTION_PAGE | Notion page UUID shared with the integration. |
@@ -293,3 +300,36 @@ unresolved receipt requires provider inspection; the other independent
 operation can still be reviewed. Deleting saved references does not delete
 provider artifacts or receipts. Restart testing uses a disposable database and
 fictional provider calls.
+
+
+### Conversation-first workspace and agent tasks
+
+The assistant opens as a temporary conversation. **Save chat** stores the transcript only when you choose it; saved chats are searchable from the sidebar and can be renamed by saving again or deleted. **New task** / **Clear chat** clear the temporary conversation without touching saved chats, receipts or memory.
+
+Submit a goal such as *Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note, then show me exactly what you need me to approve.* Without a model, Account Desk builds a bounded plan, executes independent reads in parallel, cites every source with its ID, account and revision, and prepares editable artifacts. Each write is reviewed separately with the exact destination, account, content and expiry. If the selected proposal revision, thread message, calendar account or slot changes, the affected step is held, the change is explained, **Replan affected steps** re-reads only the needed sources and regenerates only dependent artifacts, and unaffected completed steps stay completed. **Cancel task** stops further execution and invalidates unclaimed reviews. **Delete task** removes its evidence and artifacts; receipts remain.
+
+Agent tasks store identifiers, titles, revisions, short citation excerpts and reviewed artifacts for up to 7 days. Source bodies, document text, spreadsheet values and web page text are not retained in task storage. Saved chats expire after 90 days. Audit events are capped at 500 per owner and contain no prompts, message bodies or credentials. Use **Settings** to review the tool registry, audit log, agent tasks and storage controls.
+
+### Local Gmail draft lifecycle and attachments
+
+**Inbox → Reopen saved drafts** lists up to ten drafts and reopens the exact raw message, including RFC 2047 header decoding. Updating a draft binds the review to the draft ID, exact raw-bytes hash and new recipient, subject and body. Immediately before dispatch the draft is re-read; if it changed, the update is held. The updated draft is read back byte-for-byte before a receipt is recorded. Sending a saved draft and deleting a draft are separate reviewed actions; deleting verifies the draft is absent afterward. Thread attachments show metadata and an explicit **Download attachment** control capped at 2 MB; larger files must be opened in Gmail.
+
+### Drive creation, sharing, Docs replacement and calendar changes
+
+In **Files**, **Create a Google Doc** creates a document after review, verifies its ID, title and optional starter text. A Doc preview can append a note to an explicit tab, replace an exact text that occurs once in the whole readable document with revision control and read-back verification, or share with one person as reader, commenter or writer. Sharing never sends an invitation email (`sendNotificationEmail=false`) and is verified by reading the permission back. In **Calendar**, use **Use for event change** from a confirmed event receipt to review an update or cancellation. Only events created through Account Desk can be changed or cancelled here; new times are rechecked for conflicts.
+
+### Isolated browser runner (local only)
+
+Install Playwright locally as a test tool (`npm install --no-save --package-lock=false playwright && npx playwright install chromium firefox`) to enable the runner. It opens an isolated browser context with no imported cookies or storage, keeps Chromium's OS sandbox enabled, and allows only the initial origin plus any origins in `DESK_BROWSER_ALLOWED_ORIGINS` (loopback test pages require `DESK_BROWSER_TEST_ORIGINS`). Requests to other origins, redirects off the allowlist, popups, downloads and dialogs are blocked and recorded in the step history. Clicks and fills require a short-lived single-use review that is revalidated immediately before execution; submit/reset buttons, form posts, consequential controls (send, buy, delete, share, account changes) and password or verification-code fields are refused. Runs accept up to 12 navigation steps. **Takeover for manual sign-in** requires a visible (headed) session; automation never types credentials. **Cancel and close** stops the session. The runner is unavailable in practice mode and the hosted build.
+
+### Code lab (local only)
+
+Code lab runs Python 3 or JavaScript inside a fresh `bwrap` guest with no network namespace, no host mounts beyond read-only system runtimes and the session directory, a cleared environment, bounded virtual memory, CPU time, file size, a wall-clock timeout (default 5 s, max 8 s), a 64 KB output cap and artifact limits. If bubblewrap is unavailable, no code runs; there is no unsandboxed fallback. Paste code, optional stdin and up to 20 validated input files. **Preview diff** shows changes since the previous run; each run is explicit. Results include exit code, stdout/stderr, diagnostics, diffs and downloadable session files. Sessions are removed on **Close session** or after one hour; more than 100 files or 5 MB in a session are pruned. Code lab is unavailable in practice mode and the hosted build.
+
+### Named MCP servers and provider expansions
+
+In **MCP tools → Add or edit a named MCP server**, owners can add up to ten validated HTTPS endpoints with allowlisted tool names, enable or disable them, discover tools, reconnect (new revision, invalidating reviews), revoke locally and remove them. Administrator-configured environment servers remain read-only. Slack reads support optional `search.messages` when the token has `search:read`; Notion reads support optional page search; Runway video jobs can be checked and cancelled/deleted after review. No provider action is reported as successful without a confirmed response.
+
+### Verification status and limitations
+
+All write paths above are covered by deterministic fixture and Worker tests, including stale-source, concurrent-edit, duplicate-approval and restart cases. This workspace has no user-authorized live credentials, so live Gmail, Calendar, Drive, Docs, Sheets, Slack, Notion, ElevenLabs and Runway writes have not been executed against real accounts. Live public GitHub reads were verified against a public repository. Google OAuth requires your own OAuth client; hosted deployments still need a trusted identity gateway and supported connector contracts for thread freshness and Google Workspace writes. Browser runner and Code lab are local-only. Skills remain data-only manifests and never execute scripts.

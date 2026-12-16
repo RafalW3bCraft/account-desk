@@ -28,8 +28,22 @@ Open **Connections** to set up provider access. The **Browser** panel opens trus
 
 Gmail supports search, draft creation and sending to one address. Calendar checks your primary calendar, proposes open times and creates a private 30-minute event without invitations. Team actions use a configured Slack channel or Notion page. The media panel supports ElevenLabs speech and Runway video jobs. Configured MCP tools require explicit review. Registration and sign-in links open the real provider in another tab. The operator controls authentication and any consent.
 
+## Conversation-first workspace
+
+The assistant opens as a temporary conversation with a collapsible sidebar for new tasks, searchable saved chats, recent agent tasks, workspace tools, connections and settings. Chats are held in the browser only until you choose **Save chat**; saved chats can be reopened or deleted from the sidebar or Settings. Memory, skills and provider keys remain separate controls.
+
+Describe an outcome in the composer. Without a model, Account Desk plans a bounded task: it reads sources in parallel where independent, cites every source with its ID, account and revision, prepares editable drafts or notes, and asks for explicit approval before each write. Approvals are bound to the exact account, target, content, revision and expiry. If a proposal changes or a slot is taken, the affected step is held, the change is explained, only dependent steps are replanned, and fresh approval is required. If a write outcome is uncertain, automatic replay stays blocked until you verify it at the provider.
+
+The composer keeps your text on recoverable failures and provides **Cancel**, **Retry**, **Edit prompt**, **Regenerate**, **Follow up** and saved-task resume. **Ask NVIDIA** remains a separate, explicit action for open-ended questions; the planner, source reads and approvals work without a model.
+
 ## Architecture
 
+- `live/registry.js` defines the typed tool registry: available accounts, input and output schemas, permissions, read/write/compute classification, sensitivity, limits, timeouts and verification methods.
+- `live/agent.js` implements the deterministic planner and persisted task state machine (`agent_tasks`, `agent_steps`, `agent_evidence`, `agent_artifacts`). Source bodies and page contents are not retained; tasks keep identifiers, titles, revisions, short citation excerpts and reviewed artifacts until expiry (7 days) or deletion.
+- `live/conversations.js` stores opt-in saved chats; `live/audit.js` keeps a bounded owner-scoped audit log with no prompts, message bodies or credentials.
+- `live/oauth.mjs` provides local Google OAuth Authorization Code with PKCE and single-use state. Tokens live in `.local/oauth-google.json` with mode 0600, outside SQLite and browser storage.
+- `live/browser-runner.mjs` is an optional local-only isolated Playwright runner with an origin allowlist, no imported cookies, Chromium OS sandbox enabled, blocked popups/downloads/cross-origin requests, password and consequential-control refusal, reviewed click/fill steps, step history and headed manual sign-in takeover.
+- `live/codelab.mjs` runs Python and JavaScript only inside a fresh bubblewrap guest with no network namespace, no host mounts beyond read-only runtimes and the session directory, a cleared environment, bounded CPU/memory/file size, a wall-clock timeout, output caps and file cleanup. There is no unsandboxed fallback and it is unavailable in the hosted build.
 - `live/app.js`, `live/index.html` and `live/styles.css` implement the workspace. Provider keys stay in tab memory until cleared, expired or navigated away. The server processes them transiently on relevant requests.
 - `live/worker.js` validates the origin, identity, action, destination and receipt before returning an outcome. It limits requests per visitor and binds approval to the payload, a single-use nonce and a five-minute review period. A pending or uncertain write blocks replay. User confirmation of completion is distinguished from provider confirmation.
 - `live/mcp.js` handles discovery, tool listing and read-only public activity for the web app, private plugin and stdio entry point.
@@ -60,11 +74,37 @@ listing or creating practice tasks. SQLite deletion is not secure disk erasure.
 Run `node --test test/practice.test.mjs` for SQLite and compiled Worker checks.
 On a development host that can bind loopback, install Playwright as a local test
 tool (`npm install --no-save --package-lock=false playwright`, then
-`npx playwright install chromium firefox`). Run `npm run test:browser` and
-`DESK_BROWSER=firefox npm run test:browser`; set `DESK_HEADED=1` for a visible
-browser. The command builds in a temporary directory, starts its own loopback
-server, and uses fictional data only. Chromium must support its OS sandbox;
-do not turn it off to pass the test.
+`npx playwright install chromium firefox`). Run:
+
+```sh
+npm test                          # unit, integration, migration and Worker checks
+npm run test:browser              # Cedar practice workflow
+npm run test:browser:connected    # local connected follow-up fixture and restart
+npm run test:browser:workspace    # full workspace, agent, memory, skills, MCP, drafts, Code lab, browser runner
+npm run test:browser:all          # all three Chromium workflows
+DESK_BROWSER=firefox npm run test:browser:workspace
+npm run check:clean               # fresh build, loopback boot and practice status
+```
+
+Set `DESK_HEADED=1` for a visible browser. Browser tests build in a temporary directory, start their own loopback server, and use fictional data only. Chromium must support its OS sandbox; do not turn it off to pass tests. Playwright is an optional local tool, not a runtime dependency; the hosted build has no privileged execution.
+
+## Local integrations and safety controls
+
+- **Gmail**: search and pagination, thread reads with Unicode/multipart handling and inert HTML fallback, attachment metadata and explicit 2 MB downloads, draft list/reopen/update/delete/send with concurrent-edit hashing and read-back verification, and threaded replies with `In-Reply-To`/`References`.
+- **Calendar**: seven-day free/busy with DST-aware local wall times, conflict rechecks, and private event create/update/cancel. Only events created through Account Desk can be changed or cancelled here; no guests are invited.
+- **Drive, Docs and Sheets**: search, bounded Docs/Sheets reads, revision-aware note append, exact single-occurrence text replacement, literal cell replacement, verified row appends, safe document creation and reviewed sharing without an invitation email. Invitations, sharing, sending and destructive actions remain separate approvals.
+- **Browser runner**: open a page in an isolated browser, inspect accessible elements, run bounded navigations, and propose reviewed clicks or fills. Submit/purchase/delete/account controls, password fields, verification codes, downloads, popups and off-allowlist requests are blocked. Manual sign-in takeover requires a visible (headed) session.
+- **Code lab**: local-only Python and JavaScript execution with stdin/stdout, diagnostics, visible diffs before reruns, downloadable result and session files, cancellation and session cleanup. Requires `bwrap` (bubblewrap); without it no code runs.
+- **Named MCP servers**: add, edit, enable, disable, discover, reconnect, revoke and remove owner-scoped HTTPS servers with allowlisted tool names. Administrator environment servers stay read-only in the UI.
+- **Providers**: Slack channel reads and optional message search, Notion block reads and optional page search, ElevenLabs voices/speech, Runway balance/video/status/cancel. External messages and paid generation always require approval; no provider success is fabricated.
+
+## Google OAuth onboarding (local)
+
+Set `DESK_GOOGLE_CLIENT_ID` (and `DESK_GOOGLE_CLIENT_SECRET` for a confidential client) before starting the local server. Register `http://127.0.0.1:5173/oauth/google/callback` as an authorized redirect URI in your Google Cloud OAuth client (override with `DESK_OAUTH_REDIRECT`). Open **Connections** and choose **Connect Google account**; the flow uses PKCE (`S256`), a single-use state value and least-privilege scopes for Gmail read/compose/send, Drive read/file, Docs, Sheets and Calendar read/events. Tokens are stored only in `.local/oauth-google.json` (mode 0600) and refreshed when needed. **Disconnect and revoke** revokes the token at Google and deletes the local file. Override scopes with `DESK_GOOGLE_SCOPES` if your workflow needs less. A short-lived access token can still be pasted for a single tab; it takes precedence until cleared.
+
+## Retention and deletion
+
+Saved chats expire after 90 days and can be deleted individually or all at once. Agent tasks expire after 7 days and can be deleted with their evidence and artifacts; receipts remain. Memory expires on its chosen schedule and can be exported or cleared. Practice tasks expire after 24 hours. Audit events are capped at 500 per owner. Code lab sessions are removed on close or after one hour; browser sessions close after 15 minutes idle. SQLite deletion is not secure disk erasure.
 
 ### Memory
 
