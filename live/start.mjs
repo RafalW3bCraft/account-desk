@@ -1,7 +1,7 @@
 import "./build.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage } from "./gmail-reply.mjs";
-import { appendDoc } from "./google-write.mjs";
+import { appendDoc, appendSheetRow } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
@@ -89,6 +89,9 @@ async function execute(method, a, token) {
   }
   if (method === "docs_append") {
     return appendDoc(call, { id: a.id, revision: a.revision, text: a.text }, token);
+  }
+  if (method === "sheets_append") {
+    return appendSheetRow(call, { id: a.id, range: a.range, row: a.row }, token);
   }
   if (method === "list_calendars") {
     // Only the primary identity is needed by the private approval flow.

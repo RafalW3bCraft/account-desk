@@ -8,7 +8,7 @@ const isId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test
 const str = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
 const opaque = value => typeof value === 'string' && /^[\x21-\x7e]{1,512}$/.test(value);
 const queryText = value => value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
-function rangeOk(value) {
+export function sheetRangeOk(value) {
   // Explicit rectangle; no named ranges, open columns, or entire sheets.
   const match = /^(?:'(?:[^'\r\n]|'')+'!|[A-Za-z0-9_]+!)?([A-Z]{1,3})([1-9]\d{0,6}):([A-Z]{1,3})([1-9]\d{0,6})$/.exec(value);
   if (!match || value.length > 180) return false;
@@ -72,7 +72,7 @@ export async function readGoogleFiles(get, method, args) {
     if (args.pageToken && !opaque(args.pageToken)) throw new GoogleFilesError('Invalid Drive page token.');
   } else {
     if (!['docs_read','sheets_read'].includes(method) || !isId(args.id) || !args.account) throw new GoogleFilesError('Select a file from the current Drive account.');
-    if (method === 'sheets_read' && !rangeOk(args.range)) throw new GoogleFilesError('Enter a bounded A1 rectangle (up to 100 rows and 20 columns), such as Sheet1!A1:D10.');
+    if (method === 'sheets_read' && !sheetRangeOk(args.range)) throw new GoogleFilesError('Enter a bounded A1 rectangle (up to 100 rows and 20 columns), such as Sheet1!A1:D10.');
   }
   const identity = await get(`${drive}/about?fields=user(emailAddress)`);
   const account = identity?.user?.emailAddress;

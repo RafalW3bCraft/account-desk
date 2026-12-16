@@ -339,6 +339,21 @@ function plan(d, config) {
     check(/^[\x21-\x7e]{1,512}$/.test(revision), "Read the document again before preparing a note.");
     return { kind, id, revision, text: field(d.text, 6000, true) };
   }
+  if (kind === "sheetRow") {
+    const id = field(d.id, 160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Sheet.");
+    const range = field(d.range, 180);
+    check(
+      /^(?:'(?:[^'\r\n]|'')+'!|[A-Za-z0-9_]+!)?[A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/.test(range),
+      "Select a bounded A1 range before appending a row.",
+    );
+    check(
+      Array.isArray(d.row) && d.row.length >= 1 && d.row.length <= 20 &&
+        d.row.every(value => typeof value === "string" && value.length <= 2000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)),
+      "Enter 1–20 plain-text cell values.",
+    );
+    return { kind, id, range, row: d.row };
+  }
   if (kind === "voice") {
     const voice = field(d.voice, 100);
     check(/^[\w-]+$/.test(voice), "Check your voice ID.");
@@ -515,6 +530,15 @@ async function dispatch(p, d, ctx, identity) {
     });
     return { id: out.revision || out.id, result: out.result || "Document updated." };
   }
+  if (p.kind === "sheetRow") {
+    const out = await invoke(ctx, "mail", "sheets_append", {
+      id: p.id,
+      range: p.range,
+      row: p.row,
+      account: identity,
+    });
+    return { id: out.range || out.id, result: out.result || "Row appended." };
+  }
   if (p.kind === "voice") {
     const r = await request(
       fetch,
@@ -668,7 +692,7 @@ async function handle(env, ctx, owner, d) {
     const google =
       ["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
-        ["event", "send", "draft", "docNote"].includes(d.kind));
+        ["event", "send", "draft", "docNote", "sheetRow"].includes(d.kind));
     if (git || google) {
       const credential = keyOf(d);
       check(!/\s/.test(credential), "Enter the access token only.");
@@ -1171,8 +1195,8 @@ async function handle(env, ctx, owner, d) {
   }
   check(["review", "approve"].includes(d.op), "Choose an action.");
   const p = plan(d, config);
-  if (p.kind === "docNote")
-    check(env.DESK_LOCAL === true, "Docs note writes are currently available in the local workspace only.");
+  if (p.kind === "docNote" || p.kind === "sheetRow")
+    check(env.DESK_LOCAL === true, "Google Workspace writes are currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
   if (d.key)
     check(
@@ -1193,7 +1217,7 @@ async function handle(env, ctx, owner, d) {
   const service =
     p.kind === "event"
       ? "cal"
-      : p.kind === "docNote"
+      : p.kind === "docNote" || p.kind === "sheetRow"
         ? "drive"
         : ["send", "draft"].includes(p.kind)
           ? "mail"
@@ -1288,6 +1312,17 @@ async function handle(env, ctx, owner, d) {
     check(
       current?.id === p.id && current.revision === p.revision,
       "The document changed. Read it again and review a new note.",
+    );
+  }
+  if (env.DESK_LOCAL === true && p.kind === "sheetRow") {
+    const current = await invoke(ctx, "mail", "sheets_read", {
+      id: p.id,
+      account: identity,
+      range: p.range,
+    });
+    check(
+      current?.id === p.id && current.account === identity,
+      "The spreadsheet changed or is unavailable. Read it again and review a new row.",
     );
   }
   const claim = await query(

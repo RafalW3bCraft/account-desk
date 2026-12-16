@@ -161,3 +161,14 @@ holds the action if its revision changed. The local adapter sends a Docs
 back and verifies the appended text before recording the receipt. This write
 is local-only and has not been run against a live document in this workspace.
 Sheets writes and sharing/invitations remain separate and unimplemented.
+
+### Verified Sheets row append (local)
+
+After reading a bounded range in **Files**, enter comma-separated values and
+choose **Review row append**. Approval binds the Drive account, spreadsheet,
+range and exact row values. The local server rechecks spreadsheet access and
+the bounded range before dispatch. The local adapter appends with
+`valueInputOption=RAW` and `insertDataOption=INSERT_ROWS`, then reads the
+returned updated range back and verifies the row before recording a receipt.
+This is local-only. Literal cell updates, row replacements, deletion and
+sharing are not implemented here.

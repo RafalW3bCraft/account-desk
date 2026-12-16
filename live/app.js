@@ -25,6 +25,7 @@ const kinds = {
   notion: "Append to Notion",
   tool: "Call MCP tool",
   docNote: "Append note to Google Doc",
+  sheetRow: "Append row to Google Sheet",
 };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const when = (iso) =>
@@ -522,7 +523,7 @@ async function post(data) {
     if (
       (["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
-          ["event", "send", "draft", "docNote"].includes(data.kind))) &&
+          ["event", "send", "draft", "docNote", "sheetRow"].includes(data.kind))) &&
       keys.Google
     )
       data.key = key("Google");
@@ -820,6 +821,13 @@ async function searchDrive(query, pageToken, account) {
               for (const value of line) add(tr,"td",value);
             }
             link(preview,"Open in Google Sheets ↗",`https://docs.google.com/spreadsheets/d/${file.id}/edit`);
+            const rowLabel=add(preview,"label","Append a row (comma-separated values, reviewed before writing)");
+            const rowInput=add(rowLabel,"input","");
+            rowInput.maxLength=4000;
+            rowInput.placeholder="Cedar, 1200, Confirmed";
+            const rowReview=add(preview,"button","Review row append");
+            rowReview.type="button";
+            rowReview.onclick=()=>run(()=>review({kind:"sheetRow",id:file.id,range:file.range,row:rowInput.value.split(",").map(value=>value.trim())}));
           }
           heading.focus();
           heading.scrollIntoView({block:"nearest"});
