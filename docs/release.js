@@ -57,7 +57,10 @@ function issuePriority(issue) {
   )
     return 3;
   if (labels.includes("bug")) return 2;
-  return issue.assignees?.length ? 0 : 1;
+  if (!Array.isArray(issue.assignees)) {
+    return -1;
+  }
+  return issue.assignees.length ? 0 : 1;
 }
 function recommend(items, change, partial, repo) {
   suggestion = "";
