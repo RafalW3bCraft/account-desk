@@ -46,7 +46,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install optional Playwright test tool
-        run: npm install --no-save --package-lock=false playwright
+        run: npm install --no-save --package-lock=false playwright axe-core
       - name: Install Firefox browser
         run: npx playwright install --with-deps firefox
       - name: Run browser workflows

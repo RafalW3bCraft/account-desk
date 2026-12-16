@@ -30,9 +30,14 @@ globalThis.fetch = async (value, options = {}) => {
   const state = { docText: "Training scope needs confirmation.\n", busy: false, sent: [], ...readState() };
   const auth = new Headers(options.headers).get("authorization");
   assert.equal(auth, "Bearer fictional-local-test-token");
+  if (state.authError) return new Response("unauthorized", { status: 401 });
+  if (state.rateLimit) return new Response("rate limited", { status: 429, headers: { "retry-after": "60" } });
   const method = options.method || "GET";
   if (url.href.startsWith(gmail + "/profile")) return ok({ emailAddress: account });
-  if (url.origin === "https://gmail.googleapis.com" && url.pathname.endsWith("/messages") && method === "GET") return ok({ messages: [{ id: message.id, threadId: message.threadId }] });
+  if (url.origin === "https://gmail.googleapis.com" && url.pathname.endsWith("/messages") && method === "GET") {
+    if (url.searchParams.get("q") === "NoMatch") return ok({ messages: [] });
+    return ok({ messages: [{ id: message.id, threadId: message.threadId }] });
+  }
   if (url.href.startsWith(gmail + "/messages/cedar_message?")) {
     if (url.searchParams.getAll("metadataHeaders").length > 1) assert.deepEqual(url.searchParams.getAll("metadataHeaders").sort(), [...fields].sort());
     return ok({ ...message, snippet: "Cedar asks about training." });

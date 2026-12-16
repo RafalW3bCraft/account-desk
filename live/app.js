@@ -1782,7 +1782,7 @@ function render(out, append = false) {
   renderConnectionChips(out);
   renderOAuth(out);
   renderMcpServers(out);
-  if (out.local) void loadConnectors().catch(() => {});
+  if (out.local && !connectorsLoaded) { connectorsLoaded = true; void loadConnectors().catch(() => {}); }
   loadRoutes();
   if (out.local) {
     $("signin").hidden = true;
@@ -1900,7 +1900,7 @@ function render(out, append = false) {
       };
     }
   }
-  refreshSidebarLists();
+  if (!out.practice && !sidebarLoaded) { sidebarLoaded = true; refreshSidebarLists(); }
 }
 async function refresh(append = false) {
   const result = await post({
@@ -2688,6 +2688,7 @@ async function declineTaskStep(taskId, stepId, nonce) {
   cacheTask(out.task);
   rerenderTask(taskId);
   agentStatus("Declined. Nothing was written.");
+  refreshSidebarLists();
 }
 async function editTaskStep(taskId, stepId, content) {
   const out = await post({ op: "agent:edit", id: taskId, stepId, content });
@@ -2695,6 +2696,7 @@ async function editTaskStep(taskId, stepId, content) {
   cacheTask(out.task);
   rerenderTask(taskId);
   agentStatus("Edit saved. Review the new revision before approving.");
+  refreshSidebarLists();
 }
 async function replanTask(taskId) {
   const out = await post({ op: "agent:replan", id: taskId });
@@ -2703,6 +2705,7 @@ async function replanTask(taskId) {
   rerenderTask(taskId);
   updateComposerControls();
   agentStatus("Affected steps were re-read and regenerated. Unaffected completed steps were preserved.");
+  refreshSidebarLists();
 }
 async function cancelTask(taskId) {
   const out = await post({ op: "agent:cancel", id: taskId });
@@ -2711,6 +2714,7 @@ async function cancelTask(taskId) {
   rerenderTask(taskId);
   updateComposerControls();
   agentStatus("Task cancelled. No further writes can run.");
+  refreshSidebarLists();
 }
 async function deleteTask(taskId) {
   await post({ op: "agent:delete", id: taskId });
@@ -2806,10 +2810,16 @@ async function loadRecentTasks(query = "") {
     button.onclick = () => run(() => openTask(task.id));
   }
 }
+let sidebarLoaded = false;
+let connectorsLoaded = false;
+let sidebarRefreshTimer = null;
 function refreshSidebarLists() {
   if (!access || access.practice) return;
-  void loadConversationList(val("historySearch")).catch(() => {});
-  void loadRecentTasks(val("historySearch")).catch(() => {});
+  clearTimeout(sidebarRefreshTimer);
+  sidebarRefreshTimer = setTimeout(() => {
+    void loadConversationList(val("historySearch")).catch(() => {});
+    void loadRecentTasks(val("historySearch")).catch(() => {});
+  }, 120);
 }
 function closeSidebar(silent = false) {
   const shell = $("appShell");

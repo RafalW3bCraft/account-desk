@@ -791,7 +791,7 @@ async function handle(env, ctx, owner, d, internal = false) {
     now = Date.now();
   const query = (sql, ...args) => db.prepare(sql).bind(...args);
   if (!internal) {
-    const limit = env.DESK_LOCAL === true ? 120 : 60;
+    const limit = env.DESK_LOCAL === true ? 300 : 120;
     const count = await query(
       `INSERT INTO provider_limits(owner,window_start,calls) VALUES(?,?,1)
  ON CONFLICT(owner) DO UPDATE SET calls=CASE WHEN provider_limits.window_start<excluded.window_start THEN 1 ELSE provider_limits.calls+1 END,window_start=excluded.window_start

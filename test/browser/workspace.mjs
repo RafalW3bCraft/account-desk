@@ -283,6 +283,31 @@ try {
     assert.equal(JSON.parse(await readFile(statePath, "utf8")).sent.length, 1);
   });
 
+  await step("provider token expiry, quota errors and no results surface clearly and recover", async () => {
+    const readState = async () => JSON.parse(await readFile(statePath, "utf8"));
+    const writeState = async (state) => writeFile(statePath, JSON.stringify(state));
+    await page.getByRole("link", { name: "Inbox", exact: true }).click();
+    await page.locator("#query").fill("Cedar renewal");
+    let state = await readState();
+    await writeState({ ...state, authError: true });
+    await click("Search inbox");
+    await visible("Gmail access expired. Reconnect in Connections.");
+    state = await readState();
+    await writeState({ ...state, authError: false, rateLimit: true });
+    await click("Search inbox");
+    await visible("Gmail quota reached. Wait, then try again.");
+    state = await readState();
+    await writeState({ ...state, rateLimit: false });
+    await page.locator("#query").fill("NoMatch");
+    await click("Search inbox");
+    await visible("No matching email on this page.");
+    await page.locator("#query").fill("Cedar renewal");
+    await click("Search inbox");
+    await page.locator("#output").getByText("Mailbox:", { exact: false }).waitFor({ state: "visible", timeout: 15000 });
+    assert.match(await page.locator("#output").textContent(), /Cedar renewal/);
+    assert.equal((await page.locator("#notice").textContent()).trim(), "");
+  });
+
   await step("Code lab runs code, previews diffs, produces downloadable files and closes cleanly", async () => {
     await page.getByRole("link", { name: "Code lab", exact: true }).click();
     await visible("Sandbox ready");
@@ -387,7 +412,28 @@ try {
     assert.equal(await page.locator("#prompt").inputValue(), "");
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await visible("Connected tools");
-    await page.locator("#toolRegistry").getByText("Search Gmail", { exact: false }).first().waitFor({ state: "visible", timeout: 10000 });
+    await page.waitForFunction(
+      () => (document.querySelector("#toolRegistry")?.textContent || "").includes("Search Gmail") ||
+        (document.querySelector("#settingsStatus")?.textContent || "").trim().length > 0,
+      null,
+      { timeout: 10000 },
+    );
+    const settingsError = (await page.locator("#settingsStatus").textContent()).trim();
+    assert.ok((await page.locator("#toolRegistry").textContent()).includes("Search Gmail"), "tool registry empty: " + settingsError);
+  });
+
+  await step("axe-core scan reports no serious or critical accessibility violations", async () => {
+    const axeSource = await import("axe-core").then((module) => module.default.source, () => null);
+    if (!axeSource) return;
+    await page.evaluate(axeSource);
+    for (const name of ["assistant", "repo", "mail", "compose", "calendar", "files", "memory", "skills", "media", "team", "mcp", "browser", "codelab", "settings", "connections"]) {
+      await page.evaluate((hash) => { location.hash = hash; }, name);
+      await page.waitForTimeout(250);
+      const result = await page.evaluate(async () => await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } }));
+      const serious = result.violations.filter((violation) => ["serious", "critical"].includes(violation.impact));
+      assert.deepEqual(serious.map((violation) => ({ id: violation.id, nodes: violation.nodes.length })), [], "axe violations on " + name);
+    }
+    await page.evaluate(() => { delete window.axe; });
   });
 
   assert.deepEqual(errors, []);

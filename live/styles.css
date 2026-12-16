@@ -56,6 +56,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .side-nav a { color: #eaf5ee; text-decoration: none; padding: 0.5rem 0.65rem; border-radius: 9px; font-weight: 600; font-size: 0.95rem; display: block; }
 .side-nav a:hover, .side-nav a[aria-current="page"] { background: var(--leaf); color: var(--ink); }
 .side-nav.compact a { padding: 0.35rem 0.55rem; font-size: 0.88rem; color: #c9e0d6; }
+.side-nav.compact a:hover, .side-nav.compact a[aria-current="page"] { color: var(--ink); background: var(--leaf); }
 .side-list { display: flex; flex-direction: column; gap: 0.3rem; }
 .side-list button { text-align: left; background: #17433b; color: #eaf5ee; border: 1px solid #2f5f55; margin: 0; padding: 0.45rem 0.55rem; font-size: 0.86rem; font-weight: 550; overflow-wrap: anywhere; }
 .side-list button:hover { background: var(--leaf); color: var(--ink); }

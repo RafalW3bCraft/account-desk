@@ -73,7 +73,7 @@ listing or creating practice tasks. SQLite deletion is not secure disk erasure.
 
 Run `node --test test/practice.test.mjs` for SQLite and compiled Worker checks.
 On a development host that can bind loopback, install Playwright as a local test
-tool (`npm install --no-save --package-lock=false playwright`, then
+tool (`npm install --no-save --package-lock=false playwright axe-core`, then
 `npx playwright install chromium firefox`). Run:
 
 ```sh
