@@ -238,3 +238,23 @@ match the exact written cells. Sheets does not offer a conditional write in
 this path; an external editor can still change cells between the final read and
 write. Do not use it on a concurrently edited range. Live writes were not
 performed in this workspace.
+
+### Select and manage named MCP servers
+
+An administrator can add up to ten named HTTPS connections through the local
+`DESK_MCP_SERVERS` environment setting. For example (fictional endpoint):
+
+```json
+[{"id":"project-read","name":"Project tools","url":"https://mcp.example.test/rpc","tools":["prepare"],"protocol":"legacy","requiresToken":true}]
+```
+
+The existing `DESK_MCP_URL`/`DESK_MCP_TOOLS` setting is shown as the default
+connection. Named entries start disabled for each owner. In **MCP tools**,
+select a server, enable it, and use **Connections** for the scoped token if
+required. **Discover remote tools** verifies access without executing a tool.
+Changing servers clears the token and discovery from the tab. Disabling or
+forgetting a connection invalidates unclaimed reviews. It does not revoke the
+provider credential or cancel an already-dispatched operation. Revoke tokens
+at their issuer; edit or remove endpoints in the administrator configuration,
+not by submitting a browser-selected URL. OAuth integration is not provided
+for these named servers. The public GitHub handoff remains independent.

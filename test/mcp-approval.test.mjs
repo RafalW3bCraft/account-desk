@@ -44,3 +44,39 @@ test('configured MCP review binds discovered schema and refuses stale, wrong-ser
   assert.equal((await call({op:'approve',approved:true,nonce,...action})).status,422);
   assert.equal(requests.filter(method=>method==='tools/call').length,1);
 });
+
+test('named servers require owner enablement and selected credentials, and disconnect invalidates old reviews',async t=>{
+  const alpha='https://alpha.example.test/rpc', beta='https://beta.example.test/rpc';
+  const server=(id,url)=>({id,name:id,url,tools:['prepare'],requiresToken:true});
+  const contacted=[];
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    const incoming=JSON.parse(options.body);
+    contacted.push({url,method:incoming.method,auth:options.headers.authorization});
+    if(incoming.method==='notifications/initialized') return new Response(null,{status:202});
+    const result=incoming.method==='initialize'?{protocolVersion:'2025-06-18',capabilities:{tools:{}}}
+      :incoming.method==='tools/list'?{tools:[{name:'prepare',inputSchema:good}]}
+      :{content:[{type:'text',text:'fixture'}]};
+    return Response.json({jsonrpc:'2.0',id:incoming.id,result});
+  });
+  const {call}=await liveWorker(t,{}, {DESK_LOCAL:true,DESK_MCP_SERVERS:JSON.stringify([server('alpha',alpha),server('beta',beta)])});
+  const action={kind:'tool',tool:'prepare',destination:alpha,mcpServer:'alpha',key:'fictional-scope',args:{title:'Cedar'}};
+  assert.equal((await call({op:'review',...action})).status,422);
+  assert.equal(contacted.length,0);
+  const manage=(change)=>call({op:'mcpConnection',mcpServer:'alpha',change});
+  assert.equal((await manage('enable')).status,200);
+  assert.equal((await call({op:'review',...action},'other-owner')).status,422);
+  assert.equal((await call({op:'review',...action,mcpServer:'beta'})).status,422);
+  assert.equal((await call({op:'review',...action,key:undefined})).status,422);
+  assert.equal(contacted.length,0);
+  const {nonce}=await (await call({op:'review',...action})).json();
+  assert.ok(nonce);
+  assert.ok(contacted.every(item=>item.url===alpha && item.auth==='Bearer fictional-scope'));
+  assert.equal((await manage('disconnect')).status,200);
+  const stale=await call({op:'approve',...action,nonce,approved:true});
+  assert.equal(stale.status,422);
+  assert.equal(contacted.filter(item=>item.method==='tools/call').length,0);
+  assert.equal((await manage('disable')).status,200);
+  const status=await (await call({op:'status',mcpServer:'alpha'})).json();
+  assert.deepEqual(status.mcpServers.map(x=>[x.id,x.enabled]),[['alpha',false],['beta',false]]);
+  assert.deepEqual(status.approvedTools,[]);
+});

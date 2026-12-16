@@ -402,7 +402,13 @@
               </form>
             </details>
             <hr />
-            <h2>Remote MCP server</h2>
+            <h2>Remote MCP servers</h2>
+            <div id="remoteChooser" hidden>
+              <label for="mcpSelection">Configured server</label>
+              <select id="mcpSelection"></select>
+              <button id="mcpEnable" type="button" class="secondary">Enable server</button>
+              <button id="mcpDisconnect" type="button" class="secondary">Forget this tab’s token and reviews</button>
+            </div>
             <p id="endpoint"></p>
             <p id="remoteHelp"></p>
             <a id="remoteSetup" href="#connections/token">Manage access</a>

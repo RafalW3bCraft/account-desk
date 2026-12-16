@@ -122,6 +122,7 @@ function navigate() {
 }
 window.addEventListener("hashchange", navigate);
 let access = null;
+let mcpSelection = "";
 const lastRead = new Map();
 const setup = [
   ["GitHub", "repo", "repo"],
@@ -141,6 +142,9 @@ function githubMcp() {
     access?.server &&
       new URL(access.server).origin === "https://api.githubcopilot.com",
   );
+}
+function activeMcp() {
+  return access?.mcpServers?.find(server=>server.id===access.mcpServer);
 }
 function hasRemote() {
   return Boolean(access?.server && access.approvedTools.length);
@@ -182,11 +186,12 @@ function statusFor(name) {
   return keys[name] ? "Key in this tab" : "Add a key below";
 }
 function setupState() {
-  const needsToken = githubMcp() && !keys.MCP;
+  const selected = activeMcp();
+  const needsToken = selected?.requiresToken && !keys.MCP;
   $("remoteCredentials").hidden = !hasRemote();
   $("remoteSetup").hidden = !hasRemote();
   $("remoteSetup").textContent = needsToken
-    ? "Add GitHub MCP token"
+    ? "Add scoped MCP token"
     : "Manage remote access";
   $("discover").hidden = !hasRemote() || needsToken;
   $("tokenLabel").textContent = githubMcp()
@@ -194,7 +199,7 @@ function setupState() {
     : "MCP bearer token, if required";
   $("remoteHelp").textContent = githubMcp()
     ? "The built-in tools use your GitHub connection. This separate GitHub server needs its own token. You can prepare a public handoff above without it."
-    : "";
+    : selected ? "Use credentials scoped to " + selected.name + ". Changing servers clears the token in this tab." : "";
   $("tokenStatus").textContent = keys.MCP
     ? lastRead.get("discover") ||
       "Token in this tab. Discover tools to check access."
@@ -529,8 +534,11 @@ async function post(data) {
     )
       data.key = key("Google");
   }
-  if (data.op === "discover" || data.kind === "tool")
+  if (data.op === "discover" || data.kind === "tool") {
     data.destination = access?.server;
+    if (access?.mcpServer) data.mcpServer = access.mcpServer;
+  }
+  if (data.op === "status" && mcpSelection) data.mcpServer = mcpSelection;
   if (["slack", "notion"].includes(data.kind))
     data.destination = access?.[data.kind];
   const { key: credential, ...payload } = data;
@@ -1408,8 +1416,8 @@ $("discover").onclick = () =>
   run(async () => {
     reset();
     $("toolForm").hidden = true;
-    if (githubMcp() && !keys.MCP)
-      throw Error("Add the separate GitHub MCP token in Connections.");
+    if (activeMcp()?.requiresToken && !keys.MCP)
+      throw Error("Add the selected MCP server’s scoped token in Connections.");
     const out = await post({ op: "discover", key: service("tool") });
     return () => {
       tools = out.tools;
@@ -1430,6 +1438,31 @@ $("discover").onclick = () =>
       $("toolForm").hidden = false;
     };
   });
+function forgetMcpTab() {
+  delete keys.MCP;
+  $("token").value="";
+  resetCatalog("MCP");
+  dismiss();
+}
+$("mcpSelection").onchange=()=>run(async()=>{
+  const selected=val("mcpSelection");
+  forgetMcpTab();
+  mcpSelection=selected;
+  try { return await refresh(); }
+  catch(error) { mcpSelection=access?.mcpServer || ""; $("mcpSelection").value=mcpSelection; throw error; }
+});
+function changeMcp(change) {
+  return run(async()=>{
+    const server=activeMcp();
+    if(!server) throw Error("Choose a configured MCP server.");
+    forgetMcpTab();
+    const out=await post({op:"mcpConnection",mcpServer:server.id,change});
+    const next=await refresh();
+    return ()=>{next();notice(out.result);};
+  });
+}
+$("mcpEnable").onclick=()=>changeMcp(activeMcp()?.enabled ? "disable" : "enable");
+$("mcpDisconnect").onclick=()=>changeMcp("disconnect");
 on("toolForm", () => {
   let args;
   try {
@@ -1452,7 +1485,7 @@ for (const source of ["slack", "notion"]) {
 function render(out, append = false) {
   if (
     access &&
-    (access.server !== out.server ||
+    (access.mcpServer !== out.mcpServer || access.server !== out.server ||
       access.protocol !== out.protocol ||
       access.approvedTools.join(",") !== out.approvedTools.join(","))
   ) {
@@ -1468,6 +1501,15 @@ function render(out, append = false) {
     }
   }
   access = out;
+  mcpSelection = out.mcpServer || "";
+  const servers = out.mcpServers || [];
+  $("remoteChooser").hidden = !servers.length || out.practice;
+  $("mcpSelection").replaceChildren(...servers.map(server=>new Option(server.name + (server.enabled ? " · enabled" : " · disabled"),server.id)));
+  if (mcpSelection) $("mcpSelection").value = mcpSelection;
+  else $("mcpSelection").selectedIndex = -1;
+  $("mcpEnable").hidden = !activeMcp();
+  $("mcpEnable").textContent = activeMcp()?.enabled ? "Disable server" : "Enable server";
+  $("mcpDisconnect").hidden = !activeMcp()?.enabled;
   if (page === "memory") void loadMemory().catch(error => memoryStatus(error.message));
   if (page === "skills") void loadSkills().catch(error => skillStatus(error.message));
   $("practicePanel").hidden = !out.practice;

@@ -1,4 +1,5 @@
 /* global files */
+import { configuredMcpServers, mcpConnectionState } from "./mcp-connections.js";
 import { calendarFormatter, calendarWeekEnd, calendarSlots, calendarConflict } from "./calendar.js";
 import { practice } from "./practice.js";
 import { memory } from "./memory.js";
@@ -678,17 +679,24 @@ async function handle(env, ctx, owner, d) {
   const remote =
     d.op === "discover" ||
     (["review", "approve"].includes(d.op) && d.kind === "tool");
-  const remoteServer = endpoint(env.DESK_MCP_URL);
-  const githubRemote = Boolean(
-    remote &&
-      remoteServer &&
-      new URL(remoteServer).origin === "https://api.githubcopilot.com",
-  );
-  if (githubRemote)
-    check(
-      d.key,
-      "Add a separate GitHub token for the remote MCP server in Connections.",
-    );
+  const managesMcp = d.op === "mcpConnection";
+  const remoteConnections = d.op === "status" || remote || managesMcp
+    ? await mcpConnectionState(db,owner,configuredMcpServers(env,endpoint)) : [];
+  const remoteConfig = d.mcpServer === undefined ? remoteConnections[0] : remoteConnections.find(server=>server.id===d.mcpServer);
+  if (managesMcp) {
+    check(remoteConfig && typeof d.mcpServer === "string", "Choose a configured MCP server.");
+    check(!d.key && ["enable","disable","disconnect"].includes(d.change), "Choose an enable, disable, or disconnect action without credentials.");
+    const enabled = d.change === "enable" || d.change === "disconnect" && remoteConfig.enabled;
+    await query(`INSERT INTO mcp_connection_state(owner,server_id,enabled,revision,updated) VALUES(?,?,?,?,?)
+      ON CONFLICT(owner,server_id) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,updated=excluded.updated`,
+      owner,remoteConfig.id,Number(enabled),crypto.randomUUID(),now).run();
+    return json({result:d.change === "disconnect" ? "Local connection reviews invalidated. Revoke the credential at the provider if needed." : enabled ? "MCP server enabled for this owner." : "MCP server disabled for this owner."});
+  }
+  if (remote) check(remoteConfig?.enabled, "Choose and enable a configured MCP server.");
+  const remoteServer = remoteConfig?.server || "";
+  const githubRemote = Boolean(remote && remoteServer && new URL(remoteServer).origin === "https://api.githubcopilot.com");
+  if (remote && remoteConfig.requiresToken)
+    check(d.key, "Add the selected MCP server's scoped credential in Connections.");
   if (d.key) {
     const value = keyOf(d);
     check(
@@ -729,7 +737,7 @@ async function handle(env, ctx, owner, d) {
   }
   const config = {
     server: remoteServer,
-    modern: env.DESK_MCP_PROTOCOL === "2026-07-28",
+    modern: remoteConfig?.protocol === "2026-07-28",
     slack: /^[CG][A-Z0-9]{6,24}$/.test(env.DESK_SLACK_CHANNEL || "")
       ? env.DESK_SLACK_CHANNEL
       : "",
@@ -738,11 +746,7 @@ async function handle(env, ctx, owner, d) {
     )
       ? env.DESK_NOTION_PAGE
       : "",
-    allowed: (env.DESK_MCP_TOOLS || "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => /^[A-Za-z0-9_.-]{1,128}$/.test(s))
-      .slice(0, 40),
+    allowed: remoteConfig?.enabled ? remoteConfig.tools : [],
   };
   if (d.op === "status") {
     const filter =
@@ -796,6 +800,8 @@ async function handle(env, ctx, owner, d) {
       slack: config.slack,
       notion: config.notion,
       server: config.server,
+      mcpServer: remoteConfig?.id || "",
+      mcpServers: remoteConnections.map(({revision,...server})=>server),
       login: endpoint(env.DESK_LOGIN_URL),
       register: endpoint(env.DESK_REGISTER_URL),
     });
@@ -1299,7 +1305,7 @@ async function handle(env, ctx, owner, d) {
     ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
     : null;
   const bound = await hash(
-    JSON.stringify(service ? (sheetSnapshot ? [p,key,identity,sheetSnapshot] : [p, key, identity]) : schemaRevision ? [p,key,schemaRevision] : [p, key]),
+    JSON.stringify(service ? (sheetSnapshot ? [p,key,identity,sheetSnapshot] : [p, key, identity]) : schemaRevision ? [p,key,schemaRevision,remoteConfig.id,remoteConfig.revision] : [p, key]),
   );
   if (d.op === "review") {
     const nonce = crypto.randomUUID();
@@ -1359,13 +1365,15 @@ async function handle(env, ctx, owner, d) {
     );
   }
   const claim = await query(
-    "UPDATE live_receipts SET state='dispatching',updated=?,receipt=NULL WHERE owner=? AND fingerprint=? AND nonce=? AND receipt=? AND state='review' AND updated>?",
+    "UPDATE live_receipts SET state='dispatching',updated=?,receipt=NULL WHERE owner=? AND fingerprint=? AND nonce=? AND receipt=? AND state='review' AND updated>?" +
+      (p.kind === "tool" ? " AND COALESCE((SELECT revision FROM mcp_connection_state WHERE owner=? AND server_id=?),'initial')=?" : ""),
     Date.now(),
     owner,
     fingerprint,
     d.nonce,
     bound,
     Date.now() - 300000,
+    ...(p.kind === "tool" ? [owner,remoteConfig.id,remoteConfig.revision] : []),
   ).run();
   check(
     claim.meta.changes,
