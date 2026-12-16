@@ -15,9 +15,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm test
-      - run: npm run build && node --check dist/server/index.js && node --check live/app.js
-      - run: npm run check:clean
+      - name: Run unit and integration tests
+        run: |
+          set +e
+          npm test > /tmp/test.log 2>&1
+          status=$?
+          cat /tmp/test.log
+          if [ "$status" -ne 0 ]; then
+            tail -60 /tmp/test.log | sed 's/%/%25/g; s/\r//g' | awk '{print "::error::" $0}'
+          fi
+          exit "$status"
+      - name: Build, syntax and clean install
+        run: |
+          set +e
+          { npm run build && node --check dist/server/index.js && node --check live/app.js && npm run check:clean; } > /tmp/build.log 2>&1
+          status=$?
+          cat /tmp/build.log
+          if [ "$status" -ne 0 ]; then
+            tail -60 /tmp/build.log | sed 's/%/%25/g; s/\r//g' | awk '{print "::error::" $0}'
+          fi
+          exit "$status"
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -28,11 +45,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-save --package-lock=false playwright
-      - run: npx playwright install --with-deps firefox
-      - run: npm run test:browser:all
+      - name: Install optional Playwright test tool
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Firefox browser
+        run: npx playwright install --with-deps firefox
+      - name: Run browser workflows
         env:
           # GitHub-hosted Ubuntu runners restrict Chromium's OS sandbox; Firefox
           # runs without weakening assertions. Chromium with its sandbox enabled
           # is verified on a local development host.
           DESK_BROWSER: firefox
+        run: |
+          set +e
+          npm run test:browser:all > /tmp/browser.log 2>&1
+          status=$?
+          cat /tmp/browser.log
+          if [ "$status" -ne 0 ]; then
+            tail -80 /tmp/browser.log | sed 's/%/%25/g; s/\r//g' | awk '{print "::error::" $0}'
+          fi
+          exit "$status"
