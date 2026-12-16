@@ -8,6 +8,7 @@ import { join, resolve, basename } from "node:path";
 import { randomUUID } from "node:crypto";
 
 const root = resolve(".local/codelab");
+const pythonPath = ["/usr/bin/python3", "/usr/local/bin/python3"].find((candidate) => existsSync(candidate)) || "/usr/bin/python3";
 const maxOutput = 65536;
 const maxCode = 20000;
 const maxStdin = 4000;
@@ -192,13 +193,15 @@ export async function codelabAPI(data, now = Date.now()) {
   const tracker = { pid: 0 };
   active.set(id, tracker);
   const result = await (async () => {
-    const interpreter = data.language === "python" ? "/usr/bin/python3" : "/usr/bin/node";
+    const interpreter = data.language === "python" ? "/opt/account-desk/python3" : "/opt/account-desk/node";
     const script = data.language === "python" ? "main.py" : "main.js";
     const memory = data.language === "python" ? "262144" : "786432";
     const shell = `ulimit -v ${memory} 2>/dev/null; ulimit -t 5 2>/dev/null; ulimit -f 4096 2>/dev/null; exec ${interpreter} ${script}`;
     const args = [
       "--ro-bind", "/usr", "/usr", "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
       "--ro-bind", "/bin", "/bin", "--dev", "/dev", "--bind", dir, "/work",
+      "--ro-bind", process.execPath, "/opt/account-desk/node",
+      "--ro-bind", pythonPath, "/opt/account-desk/python3",
       "--unshare-all", "--die-with-parent", "--chdir", "/work",
       "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/work", "--setenv", "TMPDIR", "/work",
       "/bin/sh", "-c", shell,
