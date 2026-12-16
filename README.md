@@ -65,3 +65,10 @@ tool (`npm install --no-save --package-lock=false playwright`, then
 browser. The command builds in a temporary directory, starts its own loopback
 server, and uses fictional data only. Chromium must support its OS sandbox;
 do not turn it off to pass the test.
+
+### Memory
+
+The **Memory** view stores only entries you explicitly save, with optional
+expiry and labels. Search, edit, preview, export and clear controls are in
+that view. Selected memory is added to the composer only after you choose
+**Use in composer**. See `ASSISTANT.md` for scope and retention details.

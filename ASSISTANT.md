@@ -109,3 +109,17 @@ tabs and tables, not media or every document element. Sheets requires an A1
 rectangle of at most 100 rows by 20 columns and displays values as formatted
 by Sheets. This is read-only and uses the existing token entry flow; writes,
 safe sharing, browser verification and live receipt evidence are not covered.
+
+### Explicit memory
+
+Open **Memory** to save, search, edit, preview, export or delete short entries
+you choose to keep. Memory is scoped to the signed-in owner, stored in SQLite,
+and expires on the selected schedule (up to one year) or never. Saving a
+memory does not automatically add it to a model prompt. Use **Preview
+selected memory**, review the entries, then choose **Use in composer** if you
+want them added as visible text. Chats and provider responses are not saved
+as memory. **Export memory** downloads a JSON copy; **Clear all memory**
+deletes all entries for that owner. The in-app UI and API are available in the
+local workspace and hosted owner-scoped API; practice mode blocks memory so
+fictional practice data stays separate. Do not store passwords, tokens or
+other credentials in memory. Memory retention is not secure disk erasure.

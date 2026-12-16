@@ -6,6 +6,7 @@ const pages = {
   mail: "Inbox",
   compose: "Compose",
   files: "Files",
+  memory: "Memory",
   calendar: "Calendar",
   media: "Audio & video",
   team: "Team updates",
@@ -1362,6 +1363,7 @@ function render(out, append = false) {
     }
   }
   access = out;
+  if (page === "memory") void loadMemory().catch(error => memoryStatus(error.message));
   $("practicePanel").hidden = !out.practice;
   $("startPractice").hidden = !out.practice;
   $("workspaceMode").textContent = out.practice ? "FICTIONAL PRACTICE · NO LIVE PROVIDERS" : "PRIVATE WORKSPACE";
@@ -1719,3 +1721,134 @@ $("practiceExample").addEventListener("click", () => {
   $("prompt").focus();
 });
 $("practiceRecent").addEventListener("click", () => practiceUI("list"));
+
+let memoryRows = [];
+let memoryPreviewRows = [];
+function memoryExpiryISO() {
+  const days = Number($("memoryExpiry").value);
+  return Number.isFinite(days) && days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null;
+}
+function memoryStatus(text) {
+  $("memoryStatus").textContent = text;
+  $("memoryStatus").focus({preventScroll: true});
+}
+function memoryArticle(row, editable = true) {
+  const article = add($("memoryList"), "article", "");
+  article.className = "practice-card";
+  const select = add(article, "input", "");
+  select.type = "checkbox";
+  select.value = row.id;
+  select.id = "memory-select-" + row.id;
+  select.setAttribute("aria-label", "Select memory: " + (row.label || row.content.slice(0, 40)));
+  const summary = add(article, "p", (row.label ? row.label + " · " : "") + row.content);
+  add(article, "p", "Updated " + when(row.updated) + (row.expires ? " · expires " + when(row.expires) : " · no expiry"));
+  if (!editable) return;
+  const label = add(article, "label", "Edit text");
+  const text = add(article, "textarea", "");
+  text.value = row.content;
+  text.maxLength = 2000;
+  text.id = "memory-text-" + row.id;
+  label.htmlFor = text.id;
+  const labelInput = add(article, "input", "");
+  labelInput.value = row.label;
+  labelInput.maxLength = 120;
+  labelInput.setAttribute("aria-label", "Memory label");
+  const save = add(article, "button", "Save edit");
+  save.type = "button";
+  save.onclick = () => run(async () => {
+    await memoryRequest("update", { id: row.id, content: text.value, label: labelInput.value, expires: row.expires });
+    await loadMemory();
+    memoryStatus("Memory updated.");
+  });
+  const del = add(article, "button", "Delete memory");
+  del.type = "button";
+  del.onclick = () => run(async () => {
+    await memoryRequest("delete", { id: row.id });
+    await loadMemory();
+    memoryStatus("Memory deleted.");
+  });
+  add(article, "span", " · " + row.id);
+  return article;
+}
+async function memoryRequest(op, data = {}) {
+  return post({ op: "memory:" + op, ...data });
+}
+function renderMemoryList() {
+  const list = $("memoryList");
+  list.replaceChildren();
+  if (!memoryRows.length) {
+    add(list, "p", "No saved memories.");
+    return;
+  }
+  for (const row of memoryRows) memoryArticle(row, true);
+  const preview = add(list, "button", "Preview selected memory");
+  preview.type = "button";
+  preview.onclick = () => run(async () => {
+    const ids = [...list.querySelectorAll('input[type="checkbox"]:checked')].map(n => n.value);
+    const out = await memoryRequest("preview", { ids });
+    memoryPreviewRows = out.memories;
+    renderMemoryPreview();
+    memoryStatus(out.memories.length ? "Preview ready. Nothing has been sent or added yet." : "No matching memories.");
+  });
+}
+function renderMemoryPreview() {
+  const box = $("memoryPreview");
+  box.replaceChildren();
+  if (!memoryPreviewRows.length) return;
+  add(box, "h3", "Memory preview");
+  add(box, "p", "These entries would be used only if you choose to add them to the composer.");
+  for (const row of memoryPreviewRows) {
+    const item = add(box, "p", (row.label ? row.label + ": " : "") + row.content);
+    item.className = "memory-preview-row";
+  }
+  const use = add(box, "button", "Use in composer");
+  use.type = "button";
+  use.onclick = () => {
+    const addition = "Memory:\n" + memoryPreviewRows.map(row => "- " + (row.label ? row.label + ": " : "") + row.content).join("\n");
+    const next = (val("prompt") ? val("prompt") + "\n\n" : "") + addition;
+    if (next.length > 3000) return memoryStatus("Those memories are too long for the composer. Shorten them first.");
+    $("prompt").value = next;
+    location.hash = "#assistant";
+    notice("Memory preview added to the composer. Review before asking a model.");
+  };
+}
+async function loadMemory(query = "") {
+  const out = await memoryRequest("list", { query });
+  memoryRows = out.memories;
+  renderMemoryList();
+  memoryStatus(query ? `${out.total} matching memories.` : `${out.total} saved memories.`);
+}
+on("memorySave", async () => {
+  const out = await memoryRequest("save", { content: val("memoryText"), label: val("memoryLabel"), expires: memoryExpiryISO() });
+  $("memoryText").value = "";
+  $("memoryLabel").value = "";
+  $("memoryExpiry").value = "";
+  await loadMemory();
+  memoryStatus("Memory saved explicitly. It stays until you edit or delete it.");
+  $("memoryText").focus();
+});
+on("memorySearch", async () => {
+  await loadMemory(val("memoryQuery"));
+});
+$("memoryExport").onclick = () => run(async () => {
+  const out = await memoryRequest("export");
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "account-desk-memory.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  memoryStatus("Memory export downloaded.");
+});
+$("memoryClear").onclick = () => {
+  if (!confirm("Delete all saved memory for this account? This cannot be undone.")) return;
+  void run(async () => {
+    const out = await memoryRequest("clear");
+    memoryRows = [];
+    memoryPreviewRows = [];
+    renderMemoryList();
+    renderMemoryPreview();
+    memoryStatus(`Deleted ${out.cleared} memories.`);
+  });
+};

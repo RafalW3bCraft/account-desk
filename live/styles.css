@@ -388,3 +388,7 @@ summary {
 #output table { display: block; max-width: 100%; overflow: auto; margin-block: .75rem; border-collapse: collapse; }
 #output td { padding: .4rem; border: 1px solid #b8cfc5; white-space: pre-wrap; }
 #output caption { text-align: left; font-weight: bold; }
+
+.memory-preview-row { border-left: 3px solid #226452; padding-left: .6rem; }
+#memoryList textarea { width: 100%; max-width: 100%; }
+#memoryList input[type="text"], #memoryList input:not([type]) { max-width: 100%; }
