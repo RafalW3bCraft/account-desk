@@ -50,6 +50,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 1rem 0; }
 .sidebar .secondary { background: transparent; color: #eaf5ee; border-color: #3d6b61; }
 .sidebar-search input { width: 100%; }
 .sidebar-section { display: flex; flex-direction: column; gap: 0.35rem; }
+.sidebar section, .sidebar .sidebar-section { background: transparent; border: 0; border-radius: 0; padding: 0; box-shadow: none; margin: 0; }
+.sidebar .side-list p { color: #c9e0d6; }
 .side-nav { display: flex; flex-direction: column; gap: 0.15rem; }
 .side-nav a { color: #eaf5ee; text-decoration: none; padding: 0.5rem 0.65rem; border-radius: 9px; font-weight: 600; font-size: 0.95rem; display: block; }
 .side-nav a:hover, .side-nav a[aria-current="page"] { background: var(--leaf); color: var(--ink); }

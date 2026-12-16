@@ -127,3 +127,7 @@ a draft write, saves a fixture draft after fresh review, and reopens the saved
 checkpoint after a server restart. Set `DESK_BROWSER=firefox` to repeat with
 Firefox. No real credentials are required. These commands need loopback access
 and installed Playwright browsers; syntax checks alone do not verify them.
+
+## Event materials
+
+The Fireworks Ultra-fast Buildathon submission package (overview, provenance, reproducible setup, demo recordings, limitations and submission gates) is in [submission/README.md](submission/README.md). It has not been submitted.
