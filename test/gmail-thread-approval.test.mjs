@@ -26,7 +26,7 @@ async function fixture(t) {
   const binding = { async invoke(_id, method, args) {
     calls.push({ method, args });
     if (method === 'get_profile') return { status: 'success', result: { structuredContent: { email: 'owner@example.test' } } };
-    if (method === 'get_thread') return { status: 'success', result: { structuredContent: { id: args.id, account: args.account, messages: [{ id: latestMessage }] } } };
+    if (method === 'get_thread') return { status: 'success', result: { structuredContent: { id: args.id, account: args.account, messages: [{ id: latestMessage, reply:{address:"client@example.test",subject:"Re: Cedar renewal"} }] } } };
     if (method === 'create_draft') return { status: 'success', result: { structuredContent: { id: 'draft_1' } } };
     throw Error('unexpected ' + method);
   } };

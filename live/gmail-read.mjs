@@ -5,6 +5,18 @@ const gmail = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const idOk = value => typeof value==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 const short = (value,n) => typeof value==='string' ? value.slice(0,n) : '';
 const headers = (part,name) => Array.isArray(part?.headers) ? short(part.headers.find(h => h?.name?.toLowerCase?.()===name)?.value,1000) : '';
+// Conservative single-mailbox subset: no guessing from a list, group, comment
+// or malformed address. Prefer an explicit Reply-To over From.
+export function gmailReplyContext(part, account) {
+  const explicit = headers(part,'reply-to');
+  const field = (explicit || headers(part,'from')).trim();
+  const bracket = /^(?:"[^"\r\n]*"|[^<>,"\r\n]*)\s*<([^<>]+)>$/.exec(field);
+  const address = bracket ? bracket[1].trim() : field;
+  const subject = headers(part,'subject').trim();
+  if (!/^[a-z0-9_.+%-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/i.test(address) || address.length>254 || address.toLowerCase()===account.toLowerCase() || !subject || /[\x00-\x1f]/.test(subject)) return null;
+  const replySubject = /^re:\s*/i.test(subject) ? subject : 'Re: '+subject;
+  return replySubject.length<=180 ? {address,subject:replySubject} : null;
+}
 const entities = {amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' '};
 function plainHtml(text) {
   return text.replace(/<!--[\s\S]*?(?:-->|$)/g,'')
@@ -84,7 +96,7 @@ export async function readGmail(get,method,args) {
   const messages=thread.messages.slice(-10).map(m => {
     if (!idOk(m?.id) || m.threadId!==args.id) throw new GmailReadError('Provider returned a mismatched thread message.');
     const date=Number(m.internalDate);
-    return {id:m.id,subject:headers(m.payload,'subject'),from:headers(m.payload,'from'), date:Number.isFinite(date) && date>0 && date<8.64e15 ? new Date(date).toISOString() : null,...mimeText(m.payload)};
+    return {id:m.id,subject:headers(m.payload,'subject'),from:headers(m.payload,'from'),reply:gmailReplyContext(m.payload,account), date:Number.isFinite(date) && date>0 && date<8.64e15 ? new Date(date).toISOString() : null,...mimeText(m.payload)};
   });
   return {account,id:args.id,messages,incomplete:thread.messages.length>10 || messages.some(m=>m.incomplete)};
 }

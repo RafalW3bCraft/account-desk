@@ -714,14 +714,14 @@ on("activity", () =>
   ),
 );
 function replyToThread(thread) {
-  const emailOf = value => (String(value || "").match(/[a-z0-9_.+%-]+@[a-z0-9.-]+\.[a-z]{2,}/i) || [""])[0];
-  const latest = thread.messages[thread.messages.length - 1];
-  const recipient = [...thread.messages].reverse().find(message => emailOf(message.from).toLowerCase() !== thread.account.toLowerCase()) || latest;
-  const to = emailOf(recipient?.from);
-  if (!latest || !to) return notice("No reply recipient was found in this thread.");
-  const subject = /^re:/i.test(latest.subject || "") ? latest.subject : "Re: " + (latest.subject || "");
+  const latest = thread.messages.at(-1);
+  if (!latest?.reply) return notice("This thread has no supported single reply address and subject on its latest message.");
+  if ((val("body") || val("subject") || val("to")) && !confirm("Replace the current composer text with this thread’s reply context?")) return;
+  const to = latest.reply.address;
   $("to").value = to;
-  $("subject").value = subject.slice(0, 180);
+  $("subject").value = latest.reply.subject;
+  $("to").readOnly = true;
+  $("subject").readOnly = true;
   $("body").value = "";
   $("threadId").value = thread.id;
   $("inReplyTo").value = latest.id;
@@ -765,9 +765,11 @@ async function searchMail(query, pageToken, account) {
             add(previous, "pre", message.body || "No supported text body was returned.");
             for (const file of message.attachments) add(previous, "p", `Attachment (not opened): ${file.filename} · ${file.mimeType}${file.size === null ? "" : ` · ${file.size} bytes`}`);
           }
-          const reply = add(previous, "button", "Reply in this thread");
-          reply.type = "button";
-          reply.onclick = () => replyToThread(thread);
+          if (thread.messages.at(-1)?.reply) {
+            const reply = add(previous, "button", "Reply in this thread");
+            reply.type = "button";
+            reply.onclick = () => replyToThread(thread);
+          } else add(previous,"p","Threaded reply unavailable: the latest message does not have a supported single external reply address and subject.");
           link(previous, "Open Gmail ↗", "https://mail.google.com/");
           heading.focus();
         };
@@ -1144,6 +1146,7 @@ on("ask", async () => {
         )
           return;
         if (dest === "compose" && (out.subject || out.body)) {
+          clearThreadContext();
           $("to").value = "";
           $("subject").value = out.subject;
           $("body").value = out.body;
@@ -1264,12 +1267,18 @@ on("letter", (kind) => {
   }
   return review(data);
 });
-$("clearThread").onclick = () => {
+function clearThreadContext() {
+  dismiss();
+  $("to").readOnly = false;
+  $("subject").readOnly = false;
   $("threadId").value = "";
   $("inReplyTo").value = "";
   $("threadContext").hidden = true;
   $("threadContext").textContent = "";
   $("clearThread").hidden = true;
+}
+$("clearThread").onclick = () => {
+  clearThreadContext();
   $("to").focus();
 };
 on("reserve", () =>

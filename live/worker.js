@@ -305,7 +305,7 @@ function plan(d, config) {
     if (threadId) {
       check(/^[a-zA-Z0-9_-]{1,128}$/.test(threadId), "Choose a valid thread.");
       check(
-        /^[a-zA-Z0-9_@.<>.-]{1,512}$/.test(inReplyTo),
+        /^[a-zA-Z0-9_-]{1,128}$/.test(inReplyTo),
         "Open the thread again before preparing a reply.",
       );
     }
@@ -619,7 +619,7 @@ async function dispatch(p, d, ctx, identity, schemaRevision) {
       ...(p.threadId ? { thread_id: p.threadId, in_reply_to: p.inReplyTo } : {}),
     },
   );
-  return { id: out.id || out.message?.id || out.draft_id };
+  return { id: out.id || out.message?.id || out.draft_id, ...(out.result ? {result:out.result} : {}) };
 }
 async function handle(env, ctx, owner, d) {
   const db = env.DB,
@@ -1188,6 +1188,8 @@ async function handle(env, ctx, owner, d) {
   }
   check(["review", "approve"].includes(d.op), "Choose an action.");
   const p = plan(d, config);
+  if (p.threadId)
+    check(env.DESK_LOCAL === true, "Threaded replies require the local Gmail connector.");
   if (p.kind === "docNote" || p.kind === "sheetRow")
     check(env.DESK_LOCAL === true, "Google Workspace writes are currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
@@ -1239,6 +1241,21 @@ async function handle(env, ctx, owner, d) {
   const identity = service ? await googleIdentity(ctx, service) : null;
   if (p.kind === "event" && p.calendarAccount)
     check(identity === p.calendarAccount, "The calendar account changed. Check availability again.");
+  if (env.DESK_LOCAL === true && p.threadId) {
+    const thread = await invoke(ctx, "mail", "get_thread", {
+      id: p.threadId,
+      account: identity,
+    });
+    const latest = Array.isArray(thread?.messages)
+      ? thread.messages[thread.messages.length - 1]
+      : null;
+    check(
+      thread?.id === p.threadId && thread.account === identity && latest?.id === p.inReplyTo,
+      "The thread changed. Open it again and review a new reply.",
+    );
+    check(latest.reply?.address === p.to && latest.reply?.subject === p.subject,
+      "The reviewed recipient or subject does not match this Gmail thread. Open it again.");
+  }
   const schemaRevision = p.kind === "tool"
     ? (await mcp(fetch, p.server, d.key ? keyOf(d) : "", p.tool, p.args, [p.tool], Boolean(p.protocol), {strict:true, inspect:true})).digest
     : null;
@@ -1289,19 +1306,6 @@ async function handle(env, ctx, owner, d) {
     check(
       Date.parse(p.start) > Date.now(),
       "Select a future start and review again.",
-    );
-  }
-  if (env.DESK_LOCAL === true && p.threadId) {
-    const thread = await invoke(ctx, "mail", "get_thread", {
-      id: p.threadId,
-      account: identity,
-    });
-    const latest = Array.isArray(thread?.messages)
-      ? thread.messages[thread.messages.length - 1]
-      : null;
-    check(
-      latest?.id === p.inReplyTo,
-      "The thread changed. Open it again and review a new reply.",
     );
   }
   if (env.DESK_LOCAL === true && p.kind === "docNote") {

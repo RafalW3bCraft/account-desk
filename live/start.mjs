@@ -1,6 +1,6 @@
 import "./build.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
-import { buildGmailMessage } from "./gmail-reply.mjs";
+import { buildGmailMessage, writeGmailReply } from "./gmail-reply.mjs";
 import { appendDoc, appendSheetRow } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
@@ -134,26 +134,9 @@ async function execute(method, a, token) {
       throw Error("Sender account changed.");
     if (!/^[a-z0-9_.+%-]+@[a-z0-9.-]+$/i.test(mailbox.emailAddress))
       throw Error("Account unavailable.");
-    let inReplyTo;
-    if (a.thread_id && a.in_reply_to) {
-      const original = await call(
-        mail + "/messages/" + encodeURIComponent(a.in_reply_to) + "?format=metadata&metadataHeaders=Message-ID",
-        token,
-      );
-      inReplyTo = original.payload?.headers?.find((h) => h.name.toLowerCase() === "message-id")?.value;
-      if (!inReplyTo) throw Error("Reply source unavailable.");
-    }
-    const message = {
-      raw: buildGmailMessage({
-        from: mailbox.emailAddress,
-        to: a.to,
-        subject: a.subject,
-        body: a.payload.body.content,
-        threadId: a.thread_id,
-        inReplyTo,
-      }),
-      ...(a.thread_id ? { threadId: a.thread_id } : {}),
-    };
+    const fields = { from:mailbox.emailAddress, to:a.to, subject:a.subject, body:a.payload.body.content };
+    if (a.thread_id) return writeGmailReply(call, token, method, {...fields,threadId:a.thread_id,sourceId:a.in_reply_to});
+    const message = { raw:buildGmailMessage(fields) };
     return method === "create_draft"
       ? call(mail + "/drafts", token, { message })
       : call(mail + "/messages/send", token, message);

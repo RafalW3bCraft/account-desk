@@ -196,3 +196,13 @@ constants, and length and numeric bounds. Tools with unsupported assertions
 (for example, references, custom formats or pattern constraints) are held
 rather than treated as valid. Descriptions cannot grant permissions. Public
 GitHub MCP handoffs do not use the configured write-capable connector.
+
+The threaded composer now only offers a reply when the latest message has a
+supported single external address (prefer `Reply-To` when present) and a
+thread-compatible subject. To use a different recipient or subject, clear the
+thread context and start a separate message. The server checks both at review
+and approval; the local adapter then checks the source metadata again. A saved
+threaded draft must match a separate read of its raw bytes and destination. If
+Gmail normalizes the message or the read fails, the attempted write remains
+uncertain and replay is blocked; inspect the draft in Gmail. No live Gmail
+normalization or delivery has been verified here.
