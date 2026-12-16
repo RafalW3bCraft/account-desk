@@ -149,3 +149,15 @@ draft/send with Gmail's `threadId`. A changed thread cannot reuse the old
 approval. Draft review and send remain separate. This path is local-only for
 the freshness check; hosted thread freshness still needs a supported connector
 contract. No live Gmail write was performed in this workspace.
+
+### Revision-aware Docs note append (local)
+
+After reading a Google Doc in **Files**, enter a meeting note and choose
+**Review note append**. The review shows the exact Doc ID, revision and note
+text. Approval is bound to the Drive account, document, revision and text.
+Immediately before dispatch, the local server reads the document again and
+holds the action if its revision changed. The local adapter sends a Docs
+`batchUpdate` with `writeControl.requiredRevisionId`, then reads the document
+back and verifies the appended text before recording the receipt. This write
+is local-only and has not been run against a live document in this workspace.
+Sheets writes and sharing/invitations remain separate and unimplemented.

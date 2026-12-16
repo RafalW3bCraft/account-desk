@@ -1,6 +1,7 @@
 import "./build.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage } from "./gmail-reply.mjs";
+import { appendDoc } from "./google-write.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
@@ -78,6 +79,16 @@ async function execute(method, a, token) {
   if (method === "get_profile") {
     const profile = await call(mail + "/profile?fields=emailAddress", token);
     return { email: profile.emailAddress };
+  }
+  if (method === "drive_identity") {
+    const about = await call(
+      "https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)",
+      token,
+    );
+    return { email: about.user?.emailAddress };
+  }
+  if (method === "docs_append") {
+    return appendDoc(call, { id: a.id, revision: a.revision, text: a.text }, token);
   }
   if (method === "list_calendars") {
     // Only the primary identity is needed by the private approval flow.

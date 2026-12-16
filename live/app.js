@@ -24,6 +24,7 @@ const kinds = {
   slack: "Post to Slack",
   notion: "Append to Notion",
   tool: "Call MCP tool",
+  docNote: "Append note to Google Doc",
 };
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const when = (iso) =>
@@ -521,7 +522,7 @@ async function post(data) {
     if (
       (["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(data.op) ||
         (["review", "approve"].includes(data.op) &&
-          ["event", "send", "draft"].includes(data.kind))) &&
+          ["event", "send", "draft", "docNote"].includes(data.kind))) &&
       keys.Google
     )
       data.key = key("Google");
@@ -800,6 +801,14 @@ async function searchDrive(query, pageToken, account) {
               add(preview,"pre",tab.text || "No supported text.");
             }
             link(preview,"Open in Google Docs ↗",`https://docs.google.com/document/d/${file.id}/edit`);
+            const noteLabel=add(preview,"label","Append a meeting note (reviewed before writing)");
+            const note=add(noteLabel,"textarea","");
+            note.rows=4;
+            note.maxLength=6000;
+            note.placeholder="Write the meeting note to append to this document.";
+            const noteReview=add(preview,"button","Review note append");
+            noteReview.type="button";
+            noteReview.onclick=()=>run(()=>review({kind:"docNote",id:file.id,revision:file.revision,text:note.value}));
           } else {
             add(preview,"p",file.range);
             if (!file.values.length) add(preview,"p","This range did not return any cells.");

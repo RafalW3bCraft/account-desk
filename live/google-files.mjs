@@ -62,6 +62,10 @@ function docOutput(result) {
   if (!tabs.length) omitted = true;
   return {tabs, omitted};
 }
+export function extractDocText(result) {
+  const output = docOutput(result);
+  return { text: output.tabs.map(tab => tab.text).join('\n'), omitted: output.omitted };
+}
 export async function readGoogleFiles(get, method, args) {
   if (method === 'drive_search') {
     if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 160 || /[\x00-\x1f]/.test(args.query)) throw new GoogleFilesError('Enter a file name prefix.');

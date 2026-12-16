@@ -332,6 +332,13 @@ function plan(d, config) {
       end: new Date(time + half).toISOString(),
     };
   }
+  if (kind === "docNote") {
+    const id = field(d.id, 160);
+    check(/^[a-zA-Z0-9_-]{1,160}$/.test(id), "Select a valid Google Doc.");
+    const revision = field(d.revision, 512);
+    check(/^[\x21-\x7e]{1,512}$/.test(revision), "Read the document again before preparing a note.");
+    return { kind, id, revision, text: field(d.text, 6000, true) };
+  }
   if (kind === "voice") {
     const voice = field(d.voice, 100);
     check(/^[\w-]+$/.test(voice), "Check your voice ID.");
@@ -437,14 +444,24 @@ async function team(p, token, read) {
 }
 // Resolve identities from the active connection, never from browser input.
 async function googleIdentity(ctx, service) {
-  check(service === "mail" || service === "cal", "Select Gmail or Calendar.");
+  check(
+    service === "mail" || service === "cal" || service === "drive",
+    "Select Gmail, Calendar or Drive.",
+  );
   const missing =
     service === "mail"
       ? "Could not verify the Gmail address. Check profile access before reviewing mail."
-      : "Could not verify your primary calendar. Check calendar list access before reviewing an event.";
+      : service === "drive"
+        ? "Could not verify the Drive account. Check Drive read access before reviewing this file."
+        : "Could not verify your primary calendar. Check calendar list access before reviewing an event.";
   try {
-    if (service === "mail") {
-      const profile = await invoke(ctx, "mail", "get_profile", {});
+    if (service === "mail" || service === "drive") {
+      const profile = await invoke(
+        ctx,
+        "mail",
+        service === "mail" ? "get_profile" : "drive_identity",
+        {},
+      );
       const email = field(profile.email, 254);
       check(/^[^@\s]+@[^@\s]+$/.test(email), missing);
       return email;
@@ -488,6 +505,15 @@ async function dispatch(p, d, ctx, identity) {
       Boolean(p.protocol),
     );
     return { result: out.text, ack: true };
+  }
+  if (p.kind === "docNote") {
+    const out = await invoke(ctx, "mail", "docs_append", {
+      id: p.id,
+      revision: p.revision,
+      account: identity,
+      text: p.text,
+    });
+    return { id: out.revision || out.id, result: out.result || "Document updated." };
   }
   if (p.kind === "voice") {
     const r = await request(
@@ -642,7 +668,7 @@ async function handle(env, ctx, owner, d) {
     const google =
       ["mail", "mailThread", "files", "fileRead", "free", "identity"].includes(d.op) ||
       (["review", "approve"].includes(d.op) &&
-        ["event", "send", "draft"].includes(d.kind));
+        ["event", "send", "draft", "docNote"].includes(d.kind));
     if (git || google) {
       const credential = keyOf(d);
       check(!/\s/.test(credential), "Enter the access token only.");
@@ -1145,6 +1171,8 @@ async function handle(env, ctx, owner, d) {
   }
   check(["review", "approve"].includes(d.op), "Choose an action.");
   const p = plan(d, config);
+  if (p.kind === "docNote")
+    check(env.DESK_LOCAL === true, "Docs note writes are currently available in the local workspace only.");
   if (p.kind === "tool" && d.key) keyOf(d);
   if (d.key)
     check(
@@ -1165,9 +1193,11 @@ async function handle(env, ctx, owner, d) {
   const service =
     p.kind === "event"
       ? "cal"
-      : ["send", "draft"].includes(p.kind)
-        ? "mail"
-        : null;
+      : p.kind === "docNote"
+        ? "drive"
+        : ["send", "draft"].includes(p.kind)
+          ? "mail"
+          : null;
   let expected;
   if (d.op === "approve") {
     check(
@@ -1248,6 +1278,16 @@ async function handle(env, ctx, owner, d) {
     check(
       latest?.id === p.inReplyTo,
       "The thread changed. Open it again and review a new reply.",
+    );
+  }
+  if (env.DESK_LOCAL === true && p.kind === "docNote") {
+    const current = await invoke(ctx, "mail", "docs_read", {
+      id: p.id,
+      account: identity,
+    });
+    check(
+      current?.id === p.id && current.revision === p.revision,
+      "The document changed. Read it again and review a new note.",
     );
   }
   const claim = await query(
