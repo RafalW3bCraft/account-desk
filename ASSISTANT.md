@@ -135,3 +135,17 @@ executed automatically. Personal templates are stored for the signed-in owner
 and can be removed. Practice mode blocks the skills API so practice data stays
 separate. A skill’s requested tools are informational; use the normal tool and
 approval controls before any write.
+
+### Threaded replies in Compose
+
+In the local Inbox, open a thread and choose **Reply in this thread**. The
+composer records the thread and source-message IDs and shows that context.
+The review binds the recipient, subject, body, thread and source message.
+Immediately before dispatch, the local server rechecks that the source message
+is still the latest message in the thread; if the thread changed, the write is
+held before dispatch and a new review is required. The local adapter adds
+`In-Reply-To` and `References` headers from the source message and sends the
+draft/send with Gmail's `threadId`. A changed thread cannot reuse the old
+approval. Draft review and send remain separate. This path is local-only for
+the freshness check; hosted thread freshness still needs a supported connector
+contract. No live Gmail write was performed in this workspace.

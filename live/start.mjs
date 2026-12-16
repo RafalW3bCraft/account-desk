@@ -1,5 +1,6 @@
 import "./build.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
+import { buildGmailMessage } from "./gmail-reply.mjs";
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
@@ -63,7 +64,6 @@ async function call(url, token, payload) {
   if (!res.ok) throw Error("No provider receipt.");
   return res.json();
 }
-const utf8 = (str, encoding) => Buffer.from(str, "utf8").toString(encoding);
 async function execute(method, a, token) {
   if (method === "search_commits") {
     const data = await call(
@@ -120,36 +120,25 @@ async function execute(method, a, token) {
       throw Error("Sender account changed.");
     if (!/^[a-z0-9_.+%-]+@[a-z0-9.-]+$/i.test(mailbox.emailAddress))
       throw Error("Account unavailable.");
-    const parts = [];
-    let piece = "";
-    for (const c of a.subject) {
-      if (Buffer.byteLength(piece + c) > 42) {
-        parts.push(piece);
-        piece = "";
-      }
-      piece += c;
+    let inReplyTo;
+    if (a.thread_id && a.in_reply_to) {
+      const original = await call(
+        mail + "/messages/" + encodeURIComponent(a.in_reply_to) + "?format=metadata&metadataHeaders=Message-ID",
+        token,
+      );
+      inReplyTo = original.payload?.headers?.find((h) => h.name.toLowerCase() === "message-id")?.value;
+      if (!inReplyTo) throw Error("Reply source unavailable.");
     }
-    parts.push(piece);
-    const subject = parts
-      .map((s) => "=?UTF-8?B?" + utf8(s, "base64") + "?=")
-      .join("\r\n ");
-    const body = utf8(a.payload.body.content, "base64")
-      .match(/.{1,76}/g)
-      .join("\r\n");
     const message = {
-      raw: utf8(
-        [
-          "From: " + mailbox.emailAddress,
-          "To: " + a.to,
-          "Subject: " + subject,
-          "MIME-Version: 1.0",
-          "Content-Type: text/plain; charset=UTF-8",
-          "Content-Transfer-Encoding: base64",
-          "",
-          body,
-        ].join("\r\n"),
-        "base64url",
-      ),
+      raw: buildGmailMessage({
+        from: mailbox.emailAddress,
+        to: a.to,
+        subject: a.subject,
+        body: a.payload.body.content,
+        threadId: a.thread_id,
+        inReplyTo,
+      }),
+      ...(a.thread_id ? { threadId: a.thread_id } : {}),
     };
     return method === "create_draft"
       ? call(mail + "/drafts", token, { message })

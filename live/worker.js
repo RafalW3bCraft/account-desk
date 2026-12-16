@@ -299,11 +299,21 @@ function plan(d, config) {
       /^[a-z0-9_.+%-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(to),
       "Enter a single email address.",
     );
+    const threadId = d.threadId ? field(d.threadId, 128) : "";
+    const inReplyTo = d.inReplyTo ? field(d.inReplyTo, 512) : "";
+    if (threadId) {
+      check(/^[a-zA-Z0-9_-]{1,128}$/.test(threadId), "Choose a valid thread.");
+      check(
+        /^[a-zA-Z0-9_@.<>.-]{1,512}$/.test(inReplyTo),
+        "Open the thread again before preparing a reply.",
+      );
+    }
     return {
       kind,
       to,
       subject: field(d.subject, 180),
       body: field(d.body, 6000, true),
+      ...(threadId ? { threadId, inReplyTo } : {}),
     };
   }
   if (kind === "event") {
@@ -551,6 +561,7 @@ async function dispatch(p, d, ctx, identity) {
       to: p.to,
       subject: p.subject,
       payload: { mime_type: "text/plain", body: { content: p.body } },
+      ...(p.threadId ? { thread_id: p.threadId, in_reply_to: p.inReplyTo } : {}),
     },
   );
   return { id: out.id || out.message?.id || out.draft_id };
@@ -1224,6 +1235,19 @@ async function handle(env, ctx, owner, d) {
     check(
       Date.parse(p.start) > Date.now(),
       "Select a future start and review again.",
+    );
+  }
+  if (env.DESK_LOCAL === true && p.threadId) {
+    const thread = await invoke(ctx, "mail", "get_thread", {
+      id: p.threadId,
+      account: identity,
+    });
+    const latest = Array.isArray(thread?.messages)
+      ? thread.messages[thread.messages.length - 1]
+      : null;
+    check(
+      latest?.id === p.inReplyTo,
+      "The thread changed. Open it again and review a new reply.",
     );
   }
   const claim = await query(

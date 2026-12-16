@@ -692,6 +692,24 @@ on("activity", () =>
     "GitHub · " + val("repository"),
   ),
 );
+function replyToThread(thread) {
+  const emailOf = value => (String(value || "").match(/[a-z0-9_.+%-]+@[a-z0-9.-]+\.[a-z]{2,}/i) || [""])[0];
+  const latest = thread.messages[thread.messages.length - 1];
+  const recipient = [...thread.messages].reverse().find(message => emailOf(message.from).toLowerCase() !== thread.account.toLowerCase()) || latest;
+  const to = emailOf(recipient?.from);
+  if (!latest || !to) return notice("No reply recipient was found in this thread.");
+  const subject = /^re:/i.test(latest.subject || "") ? latest.subject : "Re: " + (latest.subject || "");
+  $("to").value = to;
+  $("subject").value = subject.slice(0, 180);
+  $("body").value = "";
+  $("threadId").value = thread.id;
+  $("inReplyTo").value = latest.id;
+  $("threadContext").textContent = `Replying in thread ${thread.id} to ${to}. Source message ${latest.id} will be checked again before saving or sending.`;
+  $("threadContext").hidden = false;
+  $("clearThread").hidden = false;
+  location.hash = "#compose";
+  $("body").focus();
+}
 async function searchMail(query, pageToken, account) {
   const out = await post({ op: "mail", query, pageToken, account });
   return () => {
@@ -726,6 +744,9 @@ async function searchMail(query, pageToken, account) {
             add(previous, "pre", message.body || "No supported text body was returned.");
             for (const file of message.attachments) add(previous, "p", `Attachment (not opened): ${file.filename} · ${file.mimeType}${file.size === null ? "" : ` · ${file.size} bytes`}`);
           }
+          const reply = add(previous, "button", "Reply in this thread");
+          reply.type = "button";
+          reply.onclick = () => replyToThread(thread);
           link(previous, "Open Gmail ↗", "https://mail.google.com/");
           heading.focus();
         };
@@ -1192,14 +1213,27 @@ async function review(data) {
     }, 300000);
   };
 }
-on("letter", (kind) =>
-  review({
+on("letter", (kind) => {
+  const data = {
     kind: kind || "draft",
     to: val("to"),
     subject: val("subject"),
     body: val("body"),
-  }),
-);
+  };
+  if (val("threadId")) {
+    data.threadId = val("threadId");
+    data.inReplyTo = val("inReplyTo");
+  }
+  return review(data);
+});
+$("clearThread").onclick = () => {
+  $("threadId").value = "";
+  $("inReplyTo").value = "";
+  $("threadContext").hidden = true;
+  $("threadContext").textContent = "";
+  $("clearThread").hidden = true;
+  $("to").focus();
+};
 on("reserve", () =>
   review({ kind: "event", title: val("title"), start: start() }),
 );
