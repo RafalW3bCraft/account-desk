@@ -8,31 +8,29 @@ for (const [path, name, type] of [
 ]) {
   files[path] = [await read(name), type + "; charset=utf-8"];
 }
+const modules = [
+  "providers.js",
+  "mcp-schema.js",
+  "registry.js",
+  "audit.js",
+  "conversations.js",
+  "mcp.js",
+  "practice.js",
+  "memory.js",
+  "skills.js",
+  "calendar.js",
+  "mcp-connections.js",
+  "followup-checkpoints.js",
+  "agent.js",
+  "worker.js",
+];
 const internal =
-  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar|mcp-schema|mcp-connections|followup-checkpoints)\.js";$/gm;
-const bundle =
-  "const files=" +
-  JSON.stringify(files) +
-  ";\n" +
-  (await read("providers.js")).replace(internal, "").replace(/^export /gm, "") +
-  "\n" +
-  (await read("mcp-schema.js")).replace(internal, "").replace(/^export /gm, "") +
-  "\n" +
-  (await read("mcp.js")).replace(internal, "").replace(/^export /gm, "") +
-  "\n" +
-  (await read("practice.js")).replace(/^export /gm, "") +
-  "\n" +
-  (await read("memory.js")).replace(/^export /gm, "") +
-  "\n" +
-  (await read("skills.js")).replace(/^export /gm, "") +
-  "\n" +
-  (await read("calendar.js")).replace(/^export /gm, "") +
-  "\n" +
-  (await read("mcp-connections.js")).replace(internal, "").replace(/^export /gm, "") +
-  "\n" +
-  (await read("followup-checkpoints.js")).replace(internal, "").replace(/^export /gm, "") +
-  "\n" +
-  (await read("worker.js")).replace(internal, "");
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar|mcp-schema|mcp-connections|followup-checkpoints|registry|audit|conversations|agent)\.js";$/gm;
+let bundle = "const files=" + JSON.stringify(files) + ";\n";
+for (const name of modules) {
+  const source = (await read(name)).replace(internal, "");
+  bundle += (name === "worker.js" ? source : source.replace(/^export /gm, "")) + "\n";
+}
 if (/^import\s/m.test(bundle)) throw new Error("Unexpected Worker import");
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist/server", { recursive: true });

@@ -1,5 +1,9 @@
 /* global files */
 import { followupCheckpoint, followupCheckpointReceipts, followupCheckpointAPI, followupTaskId } from "./followup-checkpoints.js";
+import { registrySnapshot, getTool } from "./registry.js";
+import { agentAPI } from "./agent.js";
+import { conversationAPI } from "./conversations.js";
+import { auditAPI, recordAudit } from "./audit.js";
 import { configuredMcpServers, mcpConnectionState } from "./mcp-connections.js";
 import { calendarFormatter, calendarWeekEnd, calendarSlots, calendarConflict } from "./calendar.js";
 import { practice } from "./practice.js";
@@ -660,19 +664,21 @@ async function dispatch(p, d, ctx, identity, schemaRevision, sheetSnapshot) {
   );
   return { id: out.id || out.message?.id || out.draft_id, ...(out.result ? {result:out.result} : {}) };
 }
-async function handle(env, ctx, owner, d) {
+async function handle(env, ctx, owner, d, internal = false) {
   const db = env.DB,
     now = Date.now();
   const query = (sql, ...args) => db.prepare(sql).bind(...args);
-  const count = await query(
-    `INSERT INTO provider_limits(owner,window_start,calls) VALUES(?,?,1)
+  if (!internal) {
+    const count = await query(
+      `INSERT INTO provider_limits(owner,window_start,calls) VALUES(?,?,1)
  ON CONFLICT(owner) DO UPDATE SET calls=CASE WHEN provider_limits.window_start<excluded.window_start THEN 1 ELSE provider_limits.calls+1 END,window_start=excluded.window_start
  WHERE provider_limits.window_start<excluded.window_start OR (provider_limits.window_start=excluded.window_start AND provider_limits.calls<30)`,
-    owner,
-    Math.floor(now / 60000),
-  ).run();
-  if (!count.meta.changes)
-    return json({ error: "Too many requests. Wait a minute." }, 429);
+      owner,
+      Math.floor(now / 60000),
+    ).run();
+    if (!count.meta.changes)
+      return json({ error: "Too many requests. Wait a minute." }, 429);
+  }
   if (typeof d.op === "string" && d.op.startsWith("practice:")) {
     if (env.DESK_LOCAL !== true || env.DESK_PRACTICE !== true)
       return json({ error: "Practice mode is only available in its local workspace." }, 404);
@@ -693,6 +699,42 @@ async function handle(env, ctx, owner, d) {
   if (typeof d.op === "string" && d.op.startsWith("memory:")) {
     const { status, ...result } = await memory(db, owner, d, now);
     return json(result, status || 200);
+  }
+  if (typeof d.op === "string" && d.op.startsWith("agent:")) {
+    if (env.DESK_LOCAL === true && env.DESK_PRACTICE === true)
+      return json({ error: "Agent tasks are unavailable in practice mode. Use the Cedar practice workflow." }, 403);
+    try {
+      const result = await agentAPI(db, owner, d, now, { env, ctx, handle });
+      return json(result, result.status || 200);
+    } catch (err) {
+      return json({ error: err?.message || "Agent task failed.", ...(err?.task ? { task: err.task } : {}) }, Number.isSafeInteger(err?.status) ? err.status : 422);
+    }
+  }
+  if (typeof d.op === "string" && d.op.startsWith("conversation:")) {
+    if (env.DESK_LOCAL === true && env.DESK_PRACTICE === true)
+      return json({ error: "Saved conversations are unavailable in practice mode." }, 403);
+    const { status, ...result } = await conversationAPI(db, owner, d, now);
+    return json(result, status || 200);
+  }
+  if (typeof d.op === "string" && d.op.startsWith("audit:")) {
+    const { status, ...result } = await auditAPI(db, owner, d, now);
+    return json(result, status || 200);
+  }
+  if (d.op === "tools:list") {
+    const availability = {
+      google: env.DESK_LOCAL ? Boolean(env.DESK_LOCAL_GOOGLE) : Boolean(ctx?.props?.CONNECTORS),
+      github: env.DESK_LOCAL ? Boolean(env.DESK_LOCAL_GITHUB) : Boolean(ctx?.props?.CONNECTORS),
+      slack: Boolean(env.DESK_SLACK_CHANNEL), notion: Boolean(env.DESK_NOTION_PAGE),
+      mcp: Boolean(env.DESK_MCP_URL || env.DESK_MCP_SERVERS),
+      elevenlabs: Boolean(d.elevenlabs === true), runway: Boolean(d.runway === true),
+      local: env.DESK_LOCAL === true && env.DESK_PRACTICE !== true,
+    };
+    return json({ tools: registrySnapshot(availability), correlationId: crypto.randomUUID() });
+  }
+  if (typeof d.op === "string" && /^(browser:|codelab:|oauth:|draftList|draftRead|attachment)/.test(d.op)) {
+    check(env.DESK_LOCAL === true && ctx?.props?.localOps, "This local-only operation requires the local workspace.");
+    const out = await ctx.props.localOps(d, owner, env, now);
+    return json(out, out.status || 200);
   }
   if (d.op === "builtin") {
     const lookup =
@@ -1522,8 +1564,7 @@ async function handle(env, ctx, owner, d) {
     );
   }
 }
-export default {
-  async fetch(req, env, ctx) {
+async function route(req, env, ctx) {
     const u = new URL(req.url);
     if (req.method === "GET" && Object.hasOwn(files, u.pathname)) {
       const [content, type] = files[u.pathname];
@@ -1590,5 +1631,13 @@ export default {
         err instanceof AssistantError ? 422 : 502,
       );
     }
+}
+export default {
+  async fetch(req, env, ctx) {
+    const correlation = crypto.randomUUID();
+    const response = await route(req, env, ctx);
+    const headers = new Headers(response.headers);
+    headers.set("x-correlation-id", correlation);
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   },
 };
