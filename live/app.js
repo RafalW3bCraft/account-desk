@@ -2036,6 +2036,9 @@ function practiceButton(parent, label, handler) {
 async function practiceUI(op, data = {}) {
   if (practiceWorking || !access?.practice) return;
   practiceWorking = true;
+  const controls = [...$("practicePanel").querySelectorAll("button")];
+  const priorDisabled = controls.map((control) => control.disabled);
+  for (const control of controls) control.disabled = true;
   const status = $("practiceStatus");
   status.textContent = "Checking the practice workspace…";
   try {
@@ -2075,6 +2078,7 @@ async function practiceUI(op, data = {}) {
       : (error.message || "Could not load the practice workspace. Reopen the task before retrying.");
   } finally {
     practiceWorking=false;
+    controls.forEach((control, index) => { if (control.isConnected) control.disabled = priorDisabled[index]; });
     status.focus({preventScroll:true});
   }
 }
