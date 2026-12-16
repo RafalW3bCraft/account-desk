@@ -1,5 +1,7 @@
 # Demo video narration script (for the human builder)
 
+> **Submission status:** the `demo-*.webm` files are silent visual walkthroughs only and are **not submission-ready**. The builder must record a human-narrated video.
+>
 > **Important event rule:** the demo video must include a **human speaker** explaining the project. AI-generated voiceovers are strictly prohibited and make a submission ineligible. This file is a drafting aid only — read it in your own words and your own voice. Do not submit an AI voiceover. Do not submit the silent `demo-*.webm` files as-is. The favorite-feature sentence in section 04 must be your own authentic statement.
 
 Suggested recording setup: screen-record the product while you speak. Use `npm run practice` for the fictional Cedar workspace and the live public GitHub handoff for the real-input segment. No client data, credentials, private prompts or payment details on screen.
@@ -12,7 +14,7 @@ Suggested recording setup: screen-record the product while you speak. Use `npm r
 
 "Account Desk is a general-purpose conversational business assistant. Inside it I built a verified client follow-up capability. A deterministic planner turns the request into a bounded plan using a typed tool registry, so it works without a model. Independent reads run in parallel, every fact is cited with its source ID, account and revision, and each write has its own short-lived single-use approval bound to the exact account, target, content and revision. If the proposal changes or a slot is taken, the affected step is held, the change is explained, only dependent steps are replanned, and fresh approval is required.
 
-I used Fireworks Nexus with my coding agent, Codex CLI, on the Nexus Auto option. Nexus-routed work produced the agent planner and state machine, the typed tool registry, the Gmail draft lifecycle, the Google Workspace writes, the isolated browser runner, the Code lab, the conversation-first workspace and the test suites. The exact routed model per request is chosen by Nexus Auto; the configured route is Nexus Auto."
+I used Fireworks Nexus with my coding agent, Codex CLI, on the Nexus Auto option. Nexus-routed work produced the agent planner and state machine, the typed tool registry, the Gmail draft lifecycle, the Google Workspace writes, the isolated browser runner, the Code lab, the conversation-first workspace and the test suites. My session usage showed 526 calls on DeepSeek V4.1 Flash Ultra-fast, one Nexus Auto routing call, and one GPT-6.2-Sol call. I applied the Fireworks-hosted open-models-only setting near the end of the build; the private Nexus dashboard is the source of truth for the final model mix and savings. Do not claim the whole build was open-weight-only."
 
 ## 03 — The working demo (~60–90 seconds)
 
@@ -36,4 +38,4 @@ Say the required sentence in your chosen language, then finish with a concrete e
 Example scaffold (replace with your authentic answer):
 "...[your genuine favorite feature] — for example, during this build, Nexus Auto let me [describe the actual task you gave the coding agent, e.g., design the approval/stale-source state machine and its tests] and [describe the actual result you verified]."
 
-Do not invent an endorsement or a feature you did not actually value.
+Do not invent an endorsement or a feature you did not actually value. Only use the example if it genuinely matches your own view of the build.

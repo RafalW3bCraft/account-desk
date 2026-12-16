@@ -2,7 +2,7 @@
 
 Status: **product implemented and verified; event submission NOT sent.** No HackerSquad intake attempt has been made because the official schedule says **HackerSquad submissions open Friday, December 18, 2026**, no intake link is published yet, and no explicit submission authorization or existing confirmation has been provided. Check for an existing confirmation before any submission attempt. Published deadline: **Monday, December 21, 2026 at 07:59 UTC**.
 
-Verified public commits: [`bdde35c`](https://github.com/RafalW3bCraft/account-desk/commit/bdde35cda3e65a13611e017c34925c801962306a) (CI run `49812895321`) and [`6ab23a0`](https://github.com/RafalW3bCraft/account-desk/commit/6ab23a0f7a307e94ea5701d146053755ebf5ffad) (CI run `49817253095`), both with `verify` and `browser` jobs passing. `main` remains unchanged at `62b06f395b3bb88304d9428d6a9ff6f33dd4c323`. CI runs the browser workflows with Firefox because GitHub-hosted Ubuntu runners restrict Chromium's OS sandbox; Chromium with its sandbox enabled is verified on the local development host (practice, connected and workspace workflows all pass).
+Verified public commits: [`f4df4d5`](https://github.com/RafalW3bCraft/account-desk/commit/f4df4d5a86036d05df1e1e465d17b7d194ed7b3f) (CI run `49837668012`) and [`40e94ec`](https://github.com/RafalW3bCraft/account-desk/commit/40e94ec2fbd2dcd39885288163adee6bb3c470c7) (CI run `49817832384`), both with `verify` and `browser` jobs passing. `main` was fast-forwarded once to `40e94ec` at the user's explicit request; the later acceptance fixes in `f4df4d5` were pushed only to `buildathon/account-desk-agent`. CI runs the browser workflows with Firefox because GitHub-hosted Ubuntu runners restrict Chromium's OS sandbox; Chromium with its sandbox enabled is verified on the local development host (practice, connected and workspace workflows all pass).
 
 ## Project overview
 
@@ -25,10 +25,11 @@ The same composer, planner, memory, permissions, tools and receipts support othe
 ## Baseline and provenance (honest attribution)
 
 - Repository: `https://github.com/RafalW3bCraft/account-desk`
-- Writable branch: `buildathon/account-desk-agent` (never pushed to `main`, never merged, no production deployment).
+- Development branch: `buildathon/account-desk-agent`. `main` was fast-forwarded once to `40e94ec` at the user's explicit request; no merge or production deployment was performed, and later fixes were pushed only to the development branch.
 - Account Desk prior work on `main`: up to `62b06f395b3bb88304d9428d6a9ff6f33dd4c323` (public GitHub handoff, MCP read-only server, local workspace, provider setup, approvals and receipts ledger, memory, skills, Cedar practice mode, local Gmail/Drive/Calendar reads and follow-up checkpoints).
 - Clean branch start: `f2ab69cdb64886f590f2df262a70f6f0aee1ecd5` (restores the Account Desk workspace on the branch).
 - Earlier branch work before this coding session: `f2ab69c..d9276b6` (18 commits on 2026-12-16: practice Cedar workflow, Gmail thread reads, Drive previews, memory, skills, Docs/Sheets writes, calendar DST, MCP schema approvals, named env MCP servers, connected follow-up and restart recovery).
+- Acceptance fixes in `f4df4d5` (2026-12-16): fixed OAuth callback hash routing (`#connections?oauth=success`), cleared stale draft context after sending/deleting a saved draft, opened the calendar event-change section from receipt actions, fixed the UI example `Search Gmail for Cedar renewal` planner intent/query extraction, and added browser/unit regressions including Calendar event create/update/cancel coverage.
 - Work added in this coding session (2026-12-16, `d9276b6..HEAD`):
   - Typed tool registry with input/output schemas, permissions, limits and verification metadata.
   - Deterministic bounded agent planner and persisted task state machine with parallel reads, selection questions, checkpoints, cancellation, replanning and stale-source recovery.
@@ -46,7 +47,9 @@ The same composer, planner, memory, permissions, tools and receipts support othe
 
 ## Fireworks Nexus usage (truthful)
 
-- Coding agent: Codex CLI routed through Fireworks Nexus (`model_provider = "fireworks-ai"`, `model = "nexus/auto"`). Route verified with `nexus status` and `nexus codex status` (Codex connected to Fireworks, model `auto`). The configured route is Nexus Auto; the exact routed model per request is not exposed to this session, so no specific model is claimed.
+- Coding agent: Codex CLI routed through Fireworks Nexus (`model_provider = "fireworks-ai"`, `model = "nexus/auto"`), verified with `nexus status` and `nexus codex status` (Codex connected to Fireworks, model `auto`).
+- Session usage snapshot from `nexus codex usage` at 2026-12-16 15:49 UTC: **528 calls** in session `01a27ed8-29f7-73d0-8e2b-a28f98bc233a`: **526** calls to `deepseek-v4p1-flash-1214-ultrafast`, **1** call to `nexus/auto`, and **1** call to `gpt-6.2-sol` (local closed-model list-price estimate **$1.7498**; total spend shown as `n/a`). The snapshot can change while the session continues; the registered builder's Nexus Analytics dashboard is the authoritative private proof.
+- Open-only setting: `nexus auto --providers fireworks` was run at 2026-12-16 10:43 EST and `nexus auto --json` reports `fireworksOnly: true`. `nexus codex` refused to rewrite `~/.codex/config.toml` while Codex was running, so this session retained its earlier default Auto route. **Do not describe the entire build as open-weight-only.** The one `gpt-6.2-sol` call and the timing of the open-only setting must be reflected in the private proof; the official rules permit Nexus Auto with open and closed models, or the Fireworks-hosted open-weight-only option.
 - Actual contribution: substantive architecture, implementation, tests, debugging, browser verification and documentation in the session commits above were produced in this Nexus-routed coding session. Private timestamped route and verification notes are kept outside Git at `../account-desk-evidence/` (not committed).
 - Private Nexus dashboard proof (redacted screenshot showing models used, usage/spend, estimated savings and a short note linking activity to the project) must be captured by the registered builder from their own dashboard. It is intentionally not included in this repository.
 
@@ -92,9 +95,22 @@ Live provider setup, OAuth client variables, scopes, retention and limitations a
 
 **Event video requirements (not yet satisfied):** the official rules require the demo video to include a **human speaker** explaining the problem, the walkthrough and how Fireworks Nexus was used, plus the exact sentence **“My favorite feature about Fireworks Nexus is…”** finished with an example from the build. AI-generated voiceovers are strictly prohibited and make a submission ineligible. The recordings above are silent visual walkthroughs to narrate over; they must not be submitted as-is. The builder must record their own human narration and their own authentic favorite-feature statement.
 
+## End-user acceptance pass (2026-12-16)
+
+A fresh-profile Chromium acceptance run against disposable servers completed **24/24 steps** using fictional data and local provider fixtures. It covered:
+
+- Fictional Cedar practice mode: evidence, edits, stale-source hold, decline, fresh approval, receipt, download, restart recovery and deletion.
+- OAuth PKCE start and callback, mode-0600 token storage, connector metadata and disconnect/revoke.
+- Built-in read-only MCP handoff, issue prioritization, Wellknown directory, Project activity, and optional NVIDIA assistant flow with no key persistence.
+- The exact flagship client-follow-up input: cited reads, edit, separate approvals, stale proposal hold, dependent-only replan, fresh approval, receipts, follow-up and saved-chat rename.
+- Gmail search/thread/attachment/reply context, draft create/update/send/delete, direct send, Docs/Sheets reads and reviewed writes, Calendar create/update/cancel, Slack/Notion reads and writes, ElevenLabs speech, Runway balance/video/status/cancel, memory, skills, named MCP add/discover/call/reconnect/revoke/remove, browser runner, Code lab, settings/audit export, provider error recovery, responsive/touch/keyboard/reduced-motion checks.
+- A separate live public pass verified the real public GitHub MCP handoff, a real isolated browser read of `https://example.com/`, and the public judge handoff page against real GitHub API data. The public handoff URL returned HTTP 200.
+
+Private acceptance screenshots and `results.json` are outside Git at `../account-desk-evidence/acceptance-2026-12-16/`.
+
 ## Limitations and verification status
 
-- Verified live (real network, no credentials): public GitHub reads through the built-in MCP handoff (`RafalW3bCraft/account-desk`) and an isolated browser read of `https://example.com/`.
+- Verified live (real network, no credentials): public GitHub reads through the built-in MCP handoff (`RafalW3bCraft/account-desk`), an isolated browser read of `https://example.com/`, and the public judge handoff page against real GitHub API data.
 - Verified with deterministic fixtures and Worker tests: all Google Workspace writes, approvals, stale-source checks, concurrent edits, duplicate-approval blocking, restart recovery and uncertain-outcome handling; Gmail draft lifecycle and attachments; Docs replacement; Drive create/share; Calendar update/cancel; Slack/Notion search; Runway cancellation; MCP named servers; skills; OAuth PKCE unit flow; browser runner; Code lab isolation; provider token-expiry/quota/no-result UI recovery; axe-core scan with zero serious/critical violations across all 15 workspace pages.
 - Not verified live: Gmail, Calendar, Drive, Docs, Sheets, Slack, Notion, ElevenLabs and Runway writes against real accounts, because no user-authorized credentials were provided. Complete this with dedicated test accounts before an unrestricted release.
 - Google OAuth requires the operator's own OAuth client and redirect URI. Hosted deployments still need a trusted identity gateway and supported connector contracts for Google Workspace writes and thread freshness.
@@ -104,11 +120,11 @@ Live provider setup, OAuth client variables, scopes, retention and limitations a
 
 ## Submission gates before HackerSquad intake
 
+- [x] Push the verified development branch and record the timestamped public commit permalink (`f4df4d5a86036d05df1e1e465d17b7d194ed7b3f`).
 - [ ] Confirm the registered builder account, track, coding agent and Nexus model option, and check for any existing submission confirmation.
 - [ ] Confirm explicit authorization to submit in the executing session.
-- [ ] Push the verified branch (fast-forward only) and record the timestamped public commit permalink.
 - [ ] Record the builder's human-narrated demo video (including the exact favorite-feature sentence) and upload it to HackerSquad.
 - [ ] Capture the builder's redacted Nexus dashboard proof (models, usage/spend, estimated savings, short note) for the private channel.
-- [ ] Confirm HackerSquad intake is open and use only the official link.
+- [ ] Confirm HackerSquad intake is open and use only the official link (as of Dec 16, the official schedule says Dec 18).
 - [ ] Verify judges can open the repository, demo instructions and video links.
 - [ ] Stop event activity once submission is confirmed or at the deadline (2026-12-21 07:59 UTC).

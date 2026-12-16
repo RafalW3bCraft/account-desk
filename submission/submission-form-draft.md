@@ -7,10 +7,10 @@
 - **Project name:** Account Desk — verified client follow-up inside a general business assistant
 - **Track:** Startup (confirm against registration)
 - **Coding agent:** Codex CLI
-- **Nexus model option:** Nexus Auto (`nexus/auto`); route configured to Fireworks with open weights; exact per-request routed model is selected by Nexus Auto
-- **Builders:** [list every builder, including yourself, as registered]
+- **Nexus model option:** Nexus Auto (`nexus/auto`). Session snapshot: 526 calls to `deepseek-v4p1-flash-1214-ultrafast`, 1 to `nexus/auto`, 1 to `gpt-6.2-sol`; open-only setting (`nexus auto --providers fireworks`) applied at 10:43 EST but not active in the running Codex session. Confirm the exact option against registration and the Nexus dashboard.
+- **Builders:** [list every builder, including yourself, as registered; Nexus account ref `rafalw3bcr4ft` — confirm it matches the registration email]
 - **Public repository:** https://github.com/RafalW3bCraft/account-desk
-- **Branch / verified commit:** `buildathon/account-desk-agent` at [final verified SHA — update after final CI]
+- **Branch / verified commit:** `buildathon/account-desk-agent` at [`f4df4d5a86036d05df1e1e465d17b7d194ed7b3f`](https://github.com/RafalW3bCraft/account-desk/commit/f4df4d5a86036d05df1e1e465d17b7d194ed7b3f) (CI run `49837668012`)
 - **Public handoff:** https://rafalw3bcraft.github.io/account-desk/
 - **Reproducible setup:** `npm run practice` (fictional Cedar workspace, no keys); `npm test`; `npm run test:browser:all` (optional Playwright); full setup in `README.md` and `submission/README.md`
 - **Demo video:** [HackerSquad upload URL — human-narrated video required; AI voiceover prohibited]
@@ -21,16 +21,16 @@ Account Desk is a conversational business assistant for founders and account man
 
 ## Honest attribution
 
-- Prior work: Account Desk up to `main` `62b06f395b3bb88304d9428d6a9ff6f33dd4c323` (workspace, providers, MCP public handoff, receipts ledger, memory, skills, Cedar practice, local reads and follow-up checkpoints).
+- Prior work: Account Desk up to `main` `62b06f395b3bb88304d9428d6a9ff6f33dd4c323`; `main` was later fast-forwarded once to `40e94ec` at the user's explicit request, and acceptance fixes `f4df4d5` are only on `buildathon/account-desk-agent` (workspace, providers, MCP public handoff, receipts ledger, memory, skills, Cedar practice, local reads and follow-up checkpoints).
 - Event work: commits after the clean branch start `f2ab69c`; this coding session added the typed registry, deterministic agent planner/state machine, conversations/audit, Gmail draft lifecycle, Docs/Drive/Calendar reviewed writes, OAuth PKCE, MCP named servers, browser runner, Code lab, conversation-first UI, tests and CI. Exact commit list and dates are in `submission/README.md`.
-- AI assistance disclosed: Codex CLI via Fireworks Nexus Auto. Libraries: Node.js standard library only at runtime; Playwright and axe-core are optional local test tools; bubblewrap is the Code lab sandbox.
+- AI assistance disclosed: Codex CLI via Fireworks Nexus Auto (session snapshot above, including one `gpt-6.2-sol` call). Libraries: Node.js standard library only at runtime; Playwright and axe-core are optional local test tools; bubblewrap is the Code lab sandbox.
 
 ## Private Nexus proof checklist (do not commit)
 
-- [ ] Redacted Nexus dashboard screenshot from each builder's registered account showing models used and usage/spend during the build window (where visible).
-- [ ] Estimated savings from the dashboard.
-- [ ] Short note linking each builder's Nexus activity to this project and its commits.
-- [ ] Confirm the account email matches the event registration.
+- [ ] Redacted Nexus Analytics screenshot from each builder's registered account showing models used and usage/spend during the build window (where visible).
+- [ ] Estimated savings from the Nexus Savings view (baseline: Claude Opus 5.5; estimates are not invoice amounts).
+- [ ] Short note linking each builder's Nexus activity to this project and its commits, explicitly noting the one `gpt-6.2-sol` call and the open-only setting timing.
+- [ ] Confirm the registered Nexus account email matches the event registration (Nexus account ref: `rafalw3bcr4ft`).
 
 ## Limitations to disclose
 
