@@ -59,14 +59,26 @@ function textBody(headers, body, depth = 0) {
   const omitted = decoded.length > 12000;
   return { text: decoded.slice(0, 12000).trim(), omitted };
 }
+function decodeEncodedWord(word) {
+  const match = /^=\?([^?]+)\?([bBqQ])\?([^?]*)\?=$/.exec(word);
+  if (!match) return word;
+  try {
+    if (match[2].toLowerCase() === "b") return Buffer.from(match[3], "base64").toString("utf8");
+    const text = match[3].replaceAll("_", " ").replace(/=([0-9A-F]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    return Buffer.from(text, "latin1").toString("utf8");
+  } catch { return word; }
+}
+function decodeHeader(value) {
+  return String(value || "").replace(/\?=\s+=\?/g, "?==?").replace(/=\?[^?]+\?[bBqQ]\?[^?]*\?=/g, decodeEncodedWord);
+}
 function parseRaw(raw) {
   const { headers, body } = splitMessage(Buffer.from(raw, "base64url").toString("utf8"));
   const { text, omitted } = textBody(headers, body);
   return {
     headers: {
-      to: (headers.to || "").slice(0, 500),
-      from: (headers.from || "").slice(0, 500),
-      subject: (headers.subject || "").slice(0, 500),
+      to: decodeHeader(headers.to).slice(0, 500),
+      from: decodeHeader(headers.from).slice(0, 500),
+      subject: decodeHeader(headers.subject).slice(0, 500),
       inReplyTo: (headers["in-reply-to"] || "").slice(0, 512),
       references: (headers.references || "").slice(0, 1000),
     },

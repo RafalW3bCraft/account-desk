@@ -735,10 +735,11 @@ async function handle(env, ctx, owner, d, internal = false) {
     now = Date.now();
   const query = (sql, ...args) => db.prepare(sql).bind(...args);
   if (!internal) {
+    const limit = env.DESK_LOCAL === true ? 120 : 60;
     const count = await query(
       `INSERT INTO provider_limits(owner,window_start,calls) VALUES(?,?,1)
  ON CONFLICT(owner) DO UPDATE SET calls=CASE WHEN provider_limits.window_start<excluded.window_start THEN 1 ELSE provider_limits.calls+1 END,window_start=excluded.window_start
- WHERE provider_limits.window_start<excluded.window_start OR (provider_limits.window_start=excluded.window_start AND provider_limits.calls<30)`,
+ WHERE provider_limits.window_start<excluded.window_start OR (provider_limits.window_start=excluded.window_start AND provider_limits.calls<${limit})`,
       owner,
       Math.floor(now / 60000),
     ).run();
@@ -1179,7 +1180,8 @@ async function handle(env, ctx, owner, d, internal = false) {
   if (d.op === "draftList" || d.op === "draftRead" || d.op === "attachment") {
     check(env.DESK_LOCAL === true, "Gmail drafts and attachments are available in the local workspace only.");
     if (d.op === "draftList") {
-      const out = await invoke(ctx, "mail", "draft_list", { query: field(d.query || "", 160, false) || "" });
+      const query = d.query === undefined || d.query === "" ? "" : field(d.query, 160);
+      const out = await invoke(ctx, "mail", "draft_list", { query });
       check(out.account && Array.isArray(out.drafts), "Draft list unavailable.");
       return json(out);
     }

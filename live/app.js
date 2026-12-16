@@ -2440,6 +2440,8 @@ function renderTaskCard(holder, task) {
     add(li, "span", step.title);
     add(li, "small", `${step.tool} · ${step.kind}${step.approval === "explicit" ? " · approval" : ""}${step.attempts ? " · attempts " + step.attempts : ""}`);
     if (step.error) add(li, "p", step.error);
+    const summary = readStepSummary(step);
+    if (summary) add(li, "p", summary);
     if (step.output?.receipt) {
       const receipt = add(li, "span", "Receipt " + step.output.receipt);
       receipt.className = "receipt";
@@ -2549,6 +2551,23 @@ function renderTaskCard(holder, task) {
     if (!confirm("Delete this task and its evidence?")) return;
     void run(() => deleteTask(task.id));
   };
+}
+function readStepSummary(step) {
+  const out = step.output || {};
+  if (step.tool === "calendar.availability") {
+    if (Array.isArray(out.slots) && out.slots.length) return "Free slots: " + out.slots.map(calendarDisplay).join(" · ") + " (" + (out.calendarAccount || "primary") + ")";
+    return out.result || "";
+  }
+  if (step.tool === "gmail.search" && out.mailPage) return out.mailPage.emails.length + " matching thread(s) in " + out.mailPage.account;
+  if (step.tool === "drive.search" && out.files) return out.files.files.length + " matching file(s) in " + out.files.account;
+  if (step.tool === "gmail.thread" && out.thread) return "Thread " + out.thread.id + " · " + out.thread.messages.length + " message(s)";
+  if (step.tool === "docs.read" && out.file) return out.file.title + " · revision " + out.file.revision;
+  if (step.tool === "github.handoff" || step.tool === "github.commits") return String(out.result || "").slice(0, 300);
+  if (step.tool === "codelab.run") return (out.result || "") + " · exit " + (out.exitCode ?? "none") + " · " + String(out.stdout || "").trim().slice(0, 200);
+  if (step.tool === "memory.search") return (out.total || 0) + " matching memories";
+  if (step.tool === "skills.catalog") return (out.skills || []).length + " matching skills";
+  if (step.tool === "browser.inspect") return (out.title || "Page") + " · " + (out.url || "");
+  return out.result ? String(out.result).slice(0, 300) : "";
 }
 function cacheTask(task) {
   taskCache.set(task.id, task);
@@ -2911,17 +2930,17 @@ function renderMcpServers(out) {
       const reconnect = add(actions, "button", "Reconnect");
       reconnect.type = "button";
       reconnect.className = "secondary";
-      reconnect.onclick = () => run(async () => { const res = await post({ op: "mcpServer:reconnect", id: server.id }); await refresh(); return () => notice(res.result); });
+      reconnect.onclick = () => run(async () => { const res = await post({ op: "mcpServer:reconnect", id: server.id }); const out = await post({ op: "status" }); return () => { render(out); notice(res.result); }; });
       const revoke = add(actions, "button", "Revoke");
       revoke.type = "button";
       revoke.className = "secondary";
-      revoke.onclick = () => run(async () => { const res = await post({ op: "mcpServer:revoke", id: server.id }); await refresh(); return () => notice(res.result); });
+      revoke.onclick = () => run(async () => { const res = await post({ op: "mcpServer:revoke", id: server.id }); const out = await post({ op: "status" }); return () => { render(out); notice(res.result); }; });
       const remove = add(actions, "button", "Remove");
       remove.type = "button";
       remove.className = "secondary";
       remove.onclick = () => {
         if (!confirm("Remove this named MCP server?")) return;
-        void run(async () => { await post({ op: "mcpServer:remove", id: server.id }); await refresh(); });
+        void run(async () => { await post({ op: "mcpServer:remove", id: server.id }); return await refresh(); });
       };
     }
   }
@@ -3114,6 +3133,7 @@ function renderBrowserSession(session) {
     const row = add(box, "p", `${field.label || field.placeholder || field.name || field.id || field.tag} · ${field.type}`);
     if (field.type !== "password") {
       const input = add(row, "input", "");
+      input.setAttribute("aria-label", "Value for " + (field.label || field.placeholder || field.name || field.id || field.tag));
       input.value = field.value || "";
       input.maxLength = 500;
       const button = add(row, "button", "Propose fill");
@@ -3227,7 +3247,8 @@ $("codelabClose").onclick = () => {
     await post({ op: "codelab:close", sessionId: codelabSessionId });
     codelabSessionId = null;
     $("codelabResult").replaceChildren();
-    notice("Code lab session closed and files removed.");
+    $("codelabStatus").textContent = "Code lab session closed and files removed.";
+    return () => notice("Code lab session closed and files removed.");
   });
 };
 
