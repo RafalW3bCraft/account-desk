@@ -1,41 +1,56 @@
-# Demo video narration script (for the human builder)
+# Demo video narration script (HackerSquad — human voice required)
 
-> **Submission status:** the `demo-*.webm` files are silent visual walkthroughs only and are **not submission-ready**. The builder must record a human-narrated video.
->
-> **Important event rule:** the demo video must include a **human speaker** explaining the project. AI-generated voiceovers are strictly prohibited and make a submission ineligible. This file is a drafting aid only — read it in your own words and your own voice. Do not submit an AI voiceover. Do not submit the silent `demo-*.webm` files as-is. The favorite-feature sentence in section 04 must be your own authentic statement.
+> **Event rule:** screen + camera + microphone, human speaker. AI voiceovers are prohibited and make the submission ineligible.
+> Silent `demo-*.webm` files are visual aids only — do not submit them as the demo.
+> Include your authentic line: **“My favorite feature about Fireworks Nexus is…”**
 
-Suggested recording setup: screen-record the product while you speak. Use `npm run practice` for the fictional Cedar workspace and the live public GitHub handoff for the real-input segment. No client data, credentials, private prompts or payment details on screen.
+Cue card for `./record_demo.sh` — speak in your own words (~2–3 minutes).
 
-## 01 — The problem (~25 seconds)
+---
 
-"Founders and account managers at small businesses handle client requests across an inbox, a calendar and shared files. A renewal follow-up means finding the right Gmail thread, checking the current proposal in Drive, finding two times that actually work, writing a reply and a meeting note, and remembering what was actually saved or sent. Existing assistants either stop at chat or write without showing exactly what they need you to approve."
+## 1. The Problem (~30–40s)
 
-## 02 — The walkthrough (~45 seconds)
+"Founders and account managers at small businesses get client requests that span Gmail, Google Drive, and Calendar. A renewal follow-up means finding the right thread, checking the current proposal revision, finding times that actually work, drafting a reply and a meeting note, and knowing what was really saved or sent.
 
-"Account Desk is a general-purpose conversational business assistant. Inside it I built a verified client follow-up capability. A deterministic planner turns the request into a bounded plan using a typed tool registry, so it works without a model. Independent reads run in parallel, every fact is cited with its source ID, account and revision, and each write has its own short-lived single-use approval bound to the exact account, target, content and revision. If the proposal changes or a slot is taken, the affected step is held, the change is explained, only dependent steps are replanned, and fresh approval is required.
+Existing assistants either stop at chat, or they write without showing exactly what you must approve. Mistakes are costly: wrong revision, double-send, or a booking that collided. Account Desk solves that with verified, bounded follow-up — cited evidence, editable drafts, and short-lived single-use approvals before any write."
 
-I used Fireworks Nexus with my coding agent, Codex CLI, on the Nexus Auto option. Nexus-routed work produced the agent planner and state machine, the typed tool registry, the Gmail draft lifecycle, the Google Workspace writes, the isolated browser runner, the Code lab, the conversation-first workspace and the test suites. My session usage showed 526 calls on DeepSeek V4.1 Flash Ultra-fast, one Nexus Auto routing call, and one GPT-6.2-Sol call. I applied the Fireworks-hosted open-models-only setting near the end of the build; the private Nexus dashboard is the source of truth for the final model mix and savings. Do not claim the whole build was open-weight-only."
+**On screen:** practice workspace `http://127.0.0.1:5174/` conversation UI.
 
-## 03 — The working demo (~60–90 seconds)
+---
 
-"Let me run it. I'll start in the fictional Cedar practice workspace, so no real client data is involved. I enter: *Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note, then show me exactly what you need me to approve.*"
+## 2. Your Tech Stack (~40–50s)
 
-Show:
-1. The plan steps, cited evidence and editable draft/note previews.
-2. Choose **Review draft for approval**, then **Simulate occupied slot**. The draft is held because the cited evidence changed; nothing was saved.
-3. Choose **Refresh affected previews**, review again, and approve. The verified practice receipt appears.
-4. Restart the server and reopen the saved practice task — the receipt is still there and nothing is replayed.
-5. Switch to the live workspace and run the public project handoff for `RafalW3bCraft/account-desk` to show a real public read through the same planner.
+"I built this with Node.js 22, vanilla JavaScript/HTML/CSS, and SQLite — no runtime npm dependencies. A typed tool registry and a deterministic planner drive the flow, so it works even without a model. Approvals bind owner, account, target, content, and revision; stale sources hold only dependent steps and require fresh approval. Receipts and restart-safe recovery block automatic replay of uncertain writes.
 
-"Every write is separate, approved, verified by read-back, and recorded as a receipt. Uncertain outcomes block automatic replay."
+I used **Fireworks Nexus Auto** with **Codex CLI** for the build. Nexus-routed work produced the planner and state machine, registry, Gmail draft lifecycle, Google Workspace writes, OAuth PKCE, isolated browser runner, Code lab, conversation UI, and tests. Session usage was mostly DeepSeek V4.1 Flash Ultra-fast, plus one GPT-6.2-Sol call — so the registered model option is **Open and closed weights**, not open-only. Without Nexus routing and that coding loop, shipping this verification stack in the buildathon window would not have been realistic.
 
-## 04 — Your favorite Nexus feature (must be your own words)
+My favorite feature about Fireworks Nexus is… [your authentic finish + one concrete example from this build]."
 
-Say the required sentence in your chosen language, then finish with a concrete example from this build:
+**On screen:** brief flash of Connections/tools or keep practice UI; do not show API keys.
 
-**"My favorite feature about Fireworks Nexus is…"**
+---
 
-Example scaffold (replace with your authentic answer):
-"...[your genuine favorite feature] — for example, during this build, Nexus Auto let me [describe the actual task you gave the coding agent, e.g., design the approval/stale-source state machine and its tests] and [describe the actual result you verified]."
+## 3. Benchmark evaluation (~60–90s)
 
-Do not invent an endorsement or a feature you did not actually value. Only use the example if it genuinely matches your own view of the build.
+"**Baseline:** without Account Desk, the operator manually searches mail, opens Drive, checks Calendar, drafts elsewhere, and has no bound approval or receipt — easy to act on a stale proposal or double-write.
+
+**New evaluation — fictional Cedar practice (no real client data):** I enter: find the latest Cedar renewal message, check the proposal in Drive, find two times next week, prepare reply and meeting note, show exactly what to approve.
+
+Watch: plan + cited evidence → Review draft → Simulate occupied slot (held, nothing saved) → Refresh affected previews → approve → verified receipt → reopen after restart with no replay.
+
+**Techniques that moved the needle:** parallel independent reads; citations with source ID/account/revision; per-write single-use approvals; stale-source hold + dependent-only replan; read-back verification; receipt ledger; restart-safe task state.
+
+**Measured results this session:** 142/142 unit/integration/Worker tests; Chromium practice/connected/workspace 18/18; Firefox workspace 18/18; fresh-profile acceptance 24/24; live public GitHub handoff for `RafalW3bCraft/account-desk` through the same planner. Private provider writes were fixture-tested only — we disclose that.
+
+Every write is separate, approved, verified, and receipted. Uncertain outcomes block automatic replay."
+
+**On screen:** run Cedar flow on `5174`, then optional live public GitHub on `5173`.
+
+---
+
+## Recording checklist
+
+1. Click **Record Video Demo** → **Select Screen to Share** (this Chrome / Account Desk tabs).
+2. **Enable Camera & Mic** → allow permissions (required).
+3. Record one take covering sections 1–3 + favorite-feature sentence.
+4. Choose the take → Save draft → tell the agent → you click **Submit for judging** after confirmation.

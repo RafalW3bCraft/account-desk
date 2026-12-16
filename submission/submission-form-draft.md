@@ -7,7 +7,7 @@
 - **Project name:** Account Desk — verified client follow-up inside a general business assistant
 - **Track:** Startup (confirm against registration)
 - **Coding agent:** Codex CLI
-- **Nexus model option:** Nexus Auto (`nexus/auto`). Session snapshot: 526 calls to `deepseek-v4p1-flash-1214-ultrafast`, 1 to `nexus/auto`, 1 to `gpt-6.2-sol`; open-only setting (`nexus auto --providers fireworks`) applied at 10:43 EST but not active in the running Codex session. Confirm the exact option against registration and the Nexus dashboard.
+- **Nexus model option:** **Nexus Auto — Open and closed weights** (updated on Fireworks participant dashboard 2026-12-16; was previously “Open weights only”). Session CLI snapshot ~16:39 UTC: 595 calls — 594 to `deepseek-v4p1-flash-1214-ultrafast`, 1 to `gpt-6.2-sol` ($1.7498 list-price estimate); earlier mid-session snapshots also showed 1 `nexus/auto` routing call. Open-only router setting (`nexus auto --providers fireworks`) was applied at 10:43 EST but was not active in the running Codex session. Dashboard Analytics confirms `gpt-6.2-sol (Closed)` in the build window.
 - **Builders:** [list every builder, including yourself, as registered; Nexus account ref `rafalw3bcr4ft` — confirm it matches the registration email]
 - **Public repository:** https://github.com/RafalW3bCraft/account-desk
 - **Branch / verified commit:** `buildathon/account-desk-agent` at [`f4df4d5a86036d05df1e1e465d17b7d194ed7b3f`](https://github.com/RafalW3bCraft/account-desk/commit/f4df4d5a86036d05df1e1e465d17b7d194ed7b3f) (CI run `49837668012`)
@@ -27,11 +27,11 @@ Account Desk is a conversational business assistant for founders and account man
 - Event work: commits after the clean branch start `f2ab69c`; this coding session added the typed registry, deterministic agent planner/state machine, conversations/audit, Gmail draft lifecycle, Docs/Drive/Calendar reviewed writes, OAuth PKCE, MCP named servers, browser runner, Code lab, conversation-first UI, tests and CI. Exact commit list and dates are in `submission/README.md`.
 - AI assistance disclosed: Codex CLI via Fireworks Nexus Auto (session snapshot above, including one `gpt-6.2-sol` call). Libraries: Node.js standard library only at runtime; Playwright and axe-core are optional local test tools; bubblewrap is the Code lab sandbox.
 
-## Private Nexus proof checklist (do not commit)
+## Private Nexus proof checklist (outside Git at `../account-desk-evidence/`)
 
-- [ ] Redacted Nexus Analytics screenshot from each builder's registered account showing models used and usage/spend during the build window (where visible).
-- [ ] Estimated savings from the Nexus Savings view (baseline: Claude Opus 5.5; estimates are not invoice amounts).
-- [ ] Short note linking each builder's Nexus activity to this project and its commits, explicitly noting the one `gpt-6.2-sol` call and the open-only setting timing.
+- [x] Redacted Nexus Analytics screenshot: models include `gpt-6.2-sol (Closed)` plus DeepSeek/GLM; see `nexus-proof/03-routing.png` / `04-analytics-*.png`.
+- [x] Estimated savings from Nexus Savings: **$394** saved this month vs Claude Opus 5.5 baseline ($17 spend vs est. $411); `nexus-proof/01-savings.png`.
+- [x] Short linking note: `nexus-private-proof-note.md` (includes `gpt-6.2-sol` + open-only timing + dashboard model-option correction).
 - [ ] Confirm the registered Nexus account email matches the event registration (Nexus account ref: `rafalw3bcr4ft`).
 
 ## Limitations to disclose

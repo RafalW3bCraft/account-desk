@@ -129,10 +129,9 @@ Private acceptance screenshots and `results.json` are outside Git at `../account
 ## Submission gates before HackerSquad intake
 
 - [x] Push the verified development branch and record the timestamped public commit permalink (`f4df4d5a86036d05df1e1e465d17b7d194ed7b3f`).
-- [ ] Confirm the registered builder account, track, coding agent and Nexus model option, and check for any existing submission confirmation.
-- [ ] Confirm explicit authorization to submit in the executing session.
-- [ ] Record the builder's human-narrated demo video (including the exact favorite-feature sentence) and upload it to HackerSquad.
-- [ ] Capture the builder's redacted Nexus dashboard proof (models, usage/spend, estimated savings, short note) for the private channel.
-- [ ] Confirm HackerSquad intake is open and use only the official link (as of Dec 16, the official schedule says Dec 18).
-- [ ] Verify judges can open the repository, demo instructions and video links.
+- [x] Fireworks participant dashboard: track **Startup**; model option corrected to **Nexus Auto — Open and closed weights**; startup verification submitted (**Bootstrapped**, website `https://ifdeal.tech/`) — status **under review** / choices saved (2026-12-16).
+- [x] Private Nexus Analytics + Savings proof and linking note captured outside Git (`../account-desk-evidence/nexus-proof/`, `nexus-private-proof-note.md`), including `gpt-6.2-sol (Closed)`.
+- [x] HackerSquad project draft prefilled and **Saved — not submitted** (do not click Submit until the human-narrated take is selected and the builder confirms).
+- [ ] Record the builder's human-narrated demo video (camera + mic required; AI voiceover prohibited), including the exact favorite-feature sentence; select the take in HackerSquad.
+- [ ] Builder verifies the final form, then clicks **Submit for judging** after explicit confirmation in chat.
 - [ ] Stop event activity once submission is confirmed or at the deadline (2026-12-21 07:59 UTC).
