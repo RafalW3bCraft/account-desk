@@ -8,6 +8,7 @@ import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { readGmailExtras, writeGmailDraft } from "./gmail-drafts.mjs";
 import { codelabAPI } from "./codelab.mjs";
 import { browserAPI } from "./browser-runner.mjs";
+import { createGoogleOAuth } from "./oauth.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
@@ -193,7 +194,7 @@ function localConnection(provider, override) {
         throw Error("Account scope mismatch.");
       const token =
         override ||
-        (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN);
+        (service === "github" ? env.DESK_GITHUB_TOKEN : env.DESK_GOOGLE_TOKEN || await oauth.getToken());
       if (service === "google" && !token)
         return { status: "reauthentication_required" };
       if (["search_emails", "get_thread", "draft_list", "draft_read", "attachment_get", "drive_search", "docs_read", "sheets_read"].includes(method))
@@ -203,7 +204,15 @@ function localConnection(provider, override) {
     },
   };
 }
+const port = Number(env.PORT || 5173);
+const oauth = createGoogleOAuth(env, port);
 const CONNECTORS = localConnection();
+function setConnector(provider, account, status, scopes = []) {
+  if (!account) return;
+  db.prepare(`INSERT INTO connector_meta(owner,provider,account,status,scopes,updated) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(owner,provider,account) DO UPDATE SET status=excluded.status,scopes=excluded.scopes,updated=excluded.updated`)
+    .run("local-owner", provider, account, status, JSON.stringify(scopes), Date.now());
+}
 async function localOps(d, _owner, _env, now) {
   if (typeof d.op === "string" && d.op.startsWith("codelab:")) {
     if (isPractice) return { status: 403, error: "Code lab is unavailable in practice mode." };
@@ -213,19 +222,26 @@ async function localOps(d, _owner, _env, now) {
     if (isPractice) return { status: 403, error: "Browser automation is unavailable in practice mode." };
     return await browserAPI(d, env);
   }
+  if (d.op === "oauth:status") return oauth.status();
+  if (d.op === "oauth:disconnect") {
+    if (isPractice) return { status: 403, error: "Google OAuth is unavailable in practice mode." };
+    const current = oauth.status();
+    await oauth.disconnect();
+    if (current.account) setConnector("google", current.account, "disconnected", current.scopes);
+    return oauth.status();
+  }
   return { status: 404, error: "Unavailable local operation." };
 }
-const port = Number(env.PORT || 5173);
 const host = "127.0.0.1:" + port;
 const secret = randomBytes(32).toString("hex");
-const runtime = {
+const baseRuntime = {
   DB,
   DESK_LOGIN_URL: env.DESK_LOGIN_URL,
   DESK_REGISTER_URL: env.DESK_REGISTER_URL,
   DESK_MCP_SERVERS: env.DESK_MCP_SERVERS,
   DESK_MCP_URL: env.DESK_MCP_URL,
   DESK_MCP_PROTOCOL: env.DESK_MCP_PROTOCOL,
-  DESK_LOCAL_GOOGLE: Boolean(env.DESK_GOOGLE_TOKEN),
+  DESK_LOCAL_GOOGLE: false,
   DESK_LOCAL_GITHUB: Boolean(env.DESK_GITHUB_TOKEN),
   DESK_MCP_TOOLS: env.DESK_MCP_TOOLS,
   DESK_LOCAL: true,
@@ -251,6 +267,23 @@ const server = createServer(async (req, res) => {
     const auth = req.headers.cookie
       ?.split(/;\s*/)
       .includes("account_desk=" + secret);
+    if (req.method === "GET" && req.url.startsWith("/oauth/google/start")) {
+      if (!auth) { res.writeHead(401, { "content-type": "text/plain" }).end("Open the Account Desk workspace first."); return; }
+      const target = oauth.startUrl();
+      if (!target) { res.writeHead(503, { "content-type": "text/plain", "cache-control": "no-store" }).end("Set DESK_GOOGLE_CLIENT_ID to enable Google sign-in."); return; }
+      res.writeHead(302, { location: target, "cache-control": "no-store" }).end();
+      return;
+    }
+    if (req.method === "GET" && req.url.startsWith("/oauth/google/callback")) {
+      const result = await oauth.handleCallback(new URL(req.url, "http://" + host));
+      if (result.ok) {
+        setConnector("google", result.account, "connected", result.scope.split(/\s+/).filter(Boolean));
+        res.writeHead(302, { location: "/#connections?oauth=success", "cache-control": "no-store" }).end();
+      } else {
+        res.writeHead(302, { location: "/#connections?oauth=error", "cache-control": "no-store" }).end();
+      }
+      return;
+    }
     if (auth) h.set("oai-authenticated-user-id", "local-owner");
     if (req.method === "GET" && req.url === "/")
       res.setHeader(
@@ -264,6 +297,15 @@ const server = createServer(async (req, res) => {
         ? { body: Readable.toWeb(req), duplex: "half" }
         : {}),
     });
+    const oauthState = oauth.status();
+    const runtime = {
+      ...baseRuntime,
+      DESK_LOCAL_GOOGLE: Boolean(env.DESK_GOOGLE_TOKEN || oauthState.connected),
+      DESK_OAUTH_CONFIGURED: oauthState.configured,
+      DESK_OAUTH_CONNECTED: oauthState.connected,
+      DESK_OAUTH_ACCOUNT: oauthState.account,
+      DESK_OAUTH_EXPIRED: oauthState.expired,
+    };
     const result = await app.fetch(r, runtime, {
       props: { CONNECTORS, localConnection, localOps },
     });

@@ -786,6 +786,11 @@ async function handle(env, ctx, owner, d, internal = false) {
     const { status, ...result } = await auditAPI(db, owner, d, now);
     return json(result, status || 200);
   }
+  if (d.op === "connector:list") {
+    const rows = (await query("SELECT provider,account,status,scopes,updated FROM connector_meta WHERE owner=? ORDER BY updated DESC,provider,account", owner).all()).results
+      .map((row) => ({ ...row, scopes: JSON.parse(row.scopes) }));
+    return json({ connectors: rows });
+  }
   if (d.op === "tools:list") {
     const availability = {
       google: env.DESK_LOCAL ? Boolean(env.DESK_LOCAL_GOOGLE) : Boolean(ctx?.props?.CONNECTORS),
@@ -949,6 +954,12 @@ async function handle(env, ctx, owner, d, internal = false) {
       mcpServers: remoteConnections.map(({revision,...server})=>server),
       login: endpoint(env.DESK_LOGIN_URL),
       register: endpoint(env.DESK_REGISTER_URL),
+      oauth: {
+        configured: env.DESK_OAUTH_CONFIGURED === true,
+        connected: env.DESK_OAUTH_CONNECTED === true,
+        account: env.DESK_OAUTH_ACCOUNT || "",
+        expired: env.DESK_OAUTH_EXPIRED === true,
+      },
     });
   }
   if (d.op === "directory") {
