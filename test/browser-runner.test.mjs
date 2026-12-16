@@ -23,7 +23,9 @@ async function fixture(t) {
     }
     if (req.url === "/form") {
       res.writeHead(200, { "content-type": "text/html" });
-      res.end(`<title>Form Page</title><h1>Form Page</h1><p id="status">Ready</p><button id="safe">Show details</button>
+      res.end(`<title>Form Page</title><h1>Form Page</h1><p id="status">Ready</p>
+        <select id="choice" name="choice" aria-label="Choice"><option value="one">One</option><option value="two">Two</option></select>
+        <button id="safe">Show details</button>
         <script>document.getElementById("safe").onclick=()=>{document.getElementById("status").textContent="Details shown"}</script>`);
       return;
     }
@@ -81,6 +83,11 @@ test("browser runner inspects, blocks consequential controls, and executes revie
   assert.equal((await browserAPI({ op: "browser:approve", sessionId: session.sessionId, nonce: clickReview.nonce }, env)).status, 422);
   const navigated = await browserAPI({ op: "browser:run", sessionId: session.sessionId, steps: [{ action: "navigate", url: base + "/form" }] }, env);
   assert.equal(navigated.session.title, "Form Page");
+  const badSelect = await browserAPI({ op: "browser:propose", sessionId: session.sessionId, action: "fill", selector: "#choice", value: "missing" }, env);
+  assert.equal(badSelect.status, 422);
+  const selectReview = await browserAPI({ op: "browser:propose", sessionId: session.sessionId, action: "fill", selector: "#choice", value: "two" }, env);
+  const selected = await browserAPI({ op: "browser:approve", sessionId: session.sessionId, nonce: selectReview.nonce }, env);
+  assert.equal(selected.status, undefined, selected.error);
   const safeReview = await browserAPI({ op: "browser:propose", sessionId: session.sessionId, action: "click", selector: "#safe" }, env);
   const safeDone = await browserAPI({ op: "browser:approve", sessionId: session.sessionId, nonce: safeReview.nonce }, env);
   assert.match(safeDone.session.text, /Details shown/);

@@ -237,3 +237,13 @@ test("agent blocks explicitly on no results and concurrent conversation saves co
   assert.equal([a, b].filter((res) => res.status === 200).length, 1);
   assert.equal([a, b].filter((res) => res.status === 409).length, 1);
 });
+
+test("an interrupted conversation save is reported as incomplete instead of partial history", async (t) => {
+  const state = { threads: [], files: [], revision: "rev_1", latestId: "msg_1", busy: false, writes: 0, sends: 0 };
+  const { call, db } = await liveWorker(t, binding(state));
+  const saved = (await (await call({ op: "conversation:save", title: "Cedar", messages: [{ role: "user", content: "Hello" }] })).json()).conversation;
+  db.prepare("UPDATE conversations SET message_count=-1 WHERE owner='A' AND id=?").run(saved.id);
+  const incomplete = await call({ op: "conversation:get", id: saved.id });
+  assert.equal(incomplete.status, 409);
+  assert.match((await incomplete.json()).error, /incomplete/i);
+});

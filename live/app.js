@@ -78,8 +78,11 @@ function addClass(parent, tag, className, text = "") {
   return node;
 }
 function link(parent, title, url) {
+  let safe = "";
+  try { const parsed = new URL(url); if (parsed.protocol === "https:" || parsed.protocol === "http:") safe = parsed.href; } catch {}
+  if (!safe) return null;
   const a = add(parent, "a", title);
-  a.href = url;
+  a.href = safe;
   a.rel = "noopener noreferrer";
   a.target = "_blank";
 }

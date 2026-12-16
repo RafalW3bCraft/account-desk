@@ -20,7 +20,7 @@ export async function mcpServerAPI(db, owner, data, now, env, safeEndpoint) {
   const allowed = {
     list: [], add: ["name", "url", "tools", "protocol", "requiresToken"],
     update: ["id", "name", "url", "tools", "protocol", "requiresToken"],
-    remove: ["id"], reconnect: ["id"], revoke: ["id"], revoke: ["id"],
+    remove: ["id"], reconnect: ["id"], revoke: ["id"],
   };
   if (!Object.hasOwn(allowed, op) || Object.keys(data).some((key) => key !== "op" && !allowed[op].includes(key)))
     return mcpServerError(422, "Invalid MCP server operation or fields.");

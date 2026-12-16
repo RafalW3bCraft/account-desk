@@ -129,12 +129,16 @@ export async function updateCalendarEvent(call, args, token) {
 export async function deleteCalendarEvent(call, args, token) {
   if (!eventIdOk(args.eventId) || !args.calendar_id) throw Error('Select a valid event to cancel.');
   const url = `${calendarApi}/calendars/${encodeURIComponent(args.calendar_id)}/events/${encodeURIComponent(args.eventId)}`;
-  await call(url, token, undefined, 'DELETE');
-  let absent = false;
-  try { await call(url, token); }
-  catch (error) { if (error?.status === 404 || error?.status === 410) absent = true; }
+  let alreadyAbsent = false;
+  try { await call(url, token, undefined, 'DELETE'); }
+  catch (error) { if (error?.status === 404 || error?.status === 410) alreadyAbsent = true; else throw error; }
+  let absent = alreadyAbsent;
+  if (!absent) {
+    try { await call(url, token); }
+    catch (error) { if (error?.status === 404 || error?.status === 410) absent = true; }
+  }
   if (!absent) throw Error('The cancellation could not be confirmed. Check Calendar before retrying.');
-  return { id: args.eventId, result: 'Event cancelled and confirmed absent.' };
+  return { id: args.eventId, result: alreadyAbsent ? 'Event was already cancelled or absent; confirmed absent.' : 'Event cancelled and confirmed absent.' };
 }
 
 const driveShareApi = 'https://www.googleapis.com/drive/v3/files';

@@ -76,3 +76,16 @@ test("Drive sharing verifies the permission and sends no notification email", as
   const meta = await readDriveMeta(call, { id: "file_1" }, "tok");
   assert.equal(meta.name, "Proposal");
 });
+
+test("calendar cancellation is idempotent when the event is already absent", async () => {
+  const calls = [];
+  const call = async (url, token, body, method = body ? "POST" : "GET") => {
+    calls.push(method || "GET");
+    const error = Error("missing");
+    error.status = 404;
+    throw error;
+  };
+  const out = await deleteCalendarEvent(call, { eventId: "evt_1", calendar_id: "a@b.co" }, "tok");
+  assert.match(out.result, /already cancelled|absent/i);
+  assert.equal(calls[0], "DELETE");
+});

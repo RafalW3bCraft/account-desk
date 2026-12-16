@@ -7,7 +7,7 @@ import { appendDoc, appendSheetRow, replaceDocText, createDriveDoc, updateCalend
 import { readGmail, GmailReadError } from "./gmail-read.mjs";
 import { readGmailExtras, writeGmailDraft } from "./gmail-drafts.mjs";
 import { codelabAPI } from "./codelab.mjs";
-import { browserAPI } from "./browser-runner.mjs";
+import { browserAPI, closeAllBrowsers } from "./browser-runner.mjs";
 import { createGoogleOAuth } from "./oauth.mjs";
 import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
@@ -317,6 +317,11 @@ const server = createServer(async (req, res) => {
     res.writeHead(500).end();
   }
 });
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => {
+    void closeAllBrowsers().finally(() => process.exit(0));
+  });
+}
 server.listen(port, "127.0.0.1", () => {
   const url = "http://" + host + "/";
   console.log("Account Desk is listening at " + url);

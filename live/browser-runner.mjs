@@ -200,6 +200,7 @@ const elementInfo = (locator) => locator.evaluate((el) => ({
   inForm: !!el.form, formMethod: el.form?.method || "", name: el.name || "", id: el.id || "", ariaLabel: el.getAttribute("aria-label") || "",
   autocomplete: el.getAttribute("autocomplete") || "", placeholder: el.getAttribute("placeholder") || "",
   label: String(el.labels?.[0]?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 100),
+  options: el.tagName === "SELECT" ? [...el.options].slice(0, 80).map((option) => ({ value: String(option.value).slice(0, 200), label: String(option.textContent || "").trim().slice(0, 120) })) : [],
 }));
 
 async function locate(session, selector) {
@@ -226,6 +227,8 @@ async function propose(session, data) {
     if (typeof data.value !== "string" || data.value.length > 500 || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(data.value)) return fail("Enter up to 500 characters of plain text.");
     if (credentialValue.test(data.value)) return fail("Credentials cannot be filled into a web page. Remove the secret.");
     if (!["input", "textarea", "select"].includes(info.tag)) return fail("Choose a text field, textarea or select.");
+    if (info.tag === "select" && !info.options.some((option) => option.value === data.value))
+      return fail("Choose one of the listed options in this select control.");
   }
   const nonce = randomUUID();
   const proposal = { nonce, action, selector: data.selector, value: data.value, info, expires: Date.now() + proposalTtl };
@@ -256,6 +259,7 @@ async function approve(session, nonce) {
   session.usedAt = Date.now();
   try {
     if (proposal.action === "click") await found.locator.click({ timeout: 5000 });
+    else if (info.tag === "select") await found.locator.selectOption(proposal.value, { timeout: 5000 });
     else await found.locator.fill(proposal.value, { timeout: 5000 });
     await session.page.waitForLoadState("domcontentloaded", { timeout: 3000 }).catch(() => {});
     if (proposal.action === "click") await new Promise((resolve) => setTimeout(resolve, 200));

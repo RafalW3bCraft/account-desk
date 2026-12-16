@@ -156,14 +156,15 @@ export async function codelabAPI(data, now = Date.now()) {
   }
   if (op === "close") {
     const child = active.get(id);
-    if (child) { try { process.kill(-child.pid, "SIGKILL"); } catch {} active.delete(id); }
+    if (child?.pid > 1) { try { process.kill(-child.pid, "SIGKILL"); } catch {} }
+    active.delete(id);
     rmSync(sessionDir(id), { recursive: true, force: true });
     return { closed: true };
   }
   if (op === "cancel") {
     const child = active.get(id);
     if (!child) return { cancelled: false, result: "No Code lab run is active for this session." };
-    try { process.kill(-child.pid, "SIGKILL"); } catch {}
+    if (child.pid > 1) { try { process.kill(-child.pid, "SIGKILL"); } catch {} }
     active.delete(id);
     return { cancelled: true, result: "Code lab run cancelled. Partial output may be incomplete." };
   }

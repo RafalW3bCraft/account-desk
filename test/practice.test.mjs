@@ -109,7 +109,11 @@ test('compiled live Worker denies hosted practice, enforces origin and owner, an
   assert.equal((await requestApi('practice:start',{goal},'owner','https://outside.example')).status,403);
   assert.equal((await requestApi('practice:start',{goal},'owner',base,{DB,DESK_PRACTICE:true})).status,404);
   assert.equal((await requestApi('practice:start',{goal},'owner',base,{DB,DESK_LOCAL:true})).status,404);
-  for (const op of ['ask','mail','mailThread','files','fileRead','builtin','approve']) assert.equal((await requestApi(op)).status,403);
+  for (const op of ['ask','mail','mailThread','files','fileRead','builtin','approve','agent:start','conversation:save','codelab:run','browser:open']) assert.equal((await requestApi(op)).status,403);
+  assert.equal((await requestApi('codelab:list')).status,403);
+  assert.equal((await requestApi('browser:status')).status,403);
+  assert.equal((await requestApi('codelab:list',{},'owner',base,{DB})).status,422);
+  assert.equal((await requestApi('browser:status',{},'owner',base,{DB})).status,422);
   assert.equal((await (await requestApi('status')).json()).practice,true);
   const {task:{id}} = await (await requestApi('practice:start',{goal})).json();
   assert.deepEqual((await (await requestApi('practice:list')).json()).ids,[id]);
