@@ -279,3 +279,17 @@ Google token configuration; dedicated OAuth onboarding and saved cross-app
 conversation recovery are not implemented. The included tests use fictional
 provider responses; no live inbox, document or calendar was accessed to run
 this workflow.
+
+### Save and reopen a follow-up safely
+
+Use **Save follow-up references** after reading the selected sources. This
+opt-in checkpoint stores the task name, selected Gmail thread and Doc IDs,
+account identifiers, and time zone for up to 30 days. It does not remember
+source text, model prompts, edited drafts, document contents, or tokens. In
+**Find saved follow-ups**, check the recorded outcomes before selecting a
+future search start and rereading the sources. A saved task will not repeat an
+attempted draft or note, including when the provider response was lost. An
+unresolved receipt requires provider inspection; the other independent
+operation can still be reviewed. Deleting saved references does not delete
+provider artifacts or receipts. Restart testing uses a disposable database and
+fictional provider calls.

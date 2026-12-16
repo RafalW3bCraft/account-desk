@@ -277,6 +277,7 @@ function resetCatalog(id) {
     clearThreadContext();
     $("followupChoices").replaceChildren();
     $("followupOutput").replaceChildren();
+    $("followupSaved").replaceChildren();
     lastRead.delete("free");
     lastRead.delete("mail");
     $("slots").replaceChildren();
@@ -804,6 +805,53 @@ async function searchMail(query, pageToken, account) {
   };
 }
 on("search", () => searchMail(val("query")));
+function defaultFollowupStart() {
+  const nextMonday=new Date();
+  nextMonday.setDate(nextMonday.getDate()+((8-nextMonday.getDay())%7||7));
+  nextMonday.setHours(9,0,0,0);
+  return local(nextMonday);
+}
+function followupReceipts(box,receipts) {
+  if(!receipts?.length) return;
+  const list=add(box,"ul","");
+  for(const receipt of receipts) add(list,"li",`${receipt.kind}: ${receipt.state} · ${when(receipt.updated)}${receipt.receipt ? " · receipt " + receipt.receipt : ""}. This action will not be replayed.`);
+}
+async function savedFollowups() {
+  const {tasks}=await post({op:"followup:list"});
+  return ()=>{
+    const box=$("followupSaved");
+    box.replaceChildren();
+    add(box,"h3","Saved follow-ups");
+    if(!tasks.length) add(box,"p","No saved follow-ups.");
+    for(const task of tasks) followupButton(box,task.name,()=>run(async()=>{
+      const item=await post({op:"followup:get",id:task.id});
+      return ()=>openSavedFollowup(item);
+    }));
+  };
+}
+$("followupHistory").onclick=()=>run(savedFollowups);
+function openSavedFollowup({task,receipts}) {
+  const box=$("followupSaved");
+  $("followupOutput").replaceChildren();
+  $("followupChoices").replaceChildren();
+  box.replaceChildren();
+  add(box,"h3",task.name);
+  add(box,"p",`Expires ${when(task.expires)}. Sources will be read again with your current connection; no drafts or notes are replayed.`);
+  followupReceipts(box,receipts);
+  const input=add(add(box,"label",`Read again from (device time, slots displayed in ${task.zone})`),"input","");
+  input.type="datetime-local";
+  input.value=defaultFollowupStart();
+  followupButton(box,"Reopen and recheck sources",()=>run(async()=>{
+    const result=await post({op:"followupPrepare",taskId:task.id,start:exactCalendarInput(input.value)});
+    return ()=>showFollowup(result);
+  }));
+  followupButton(box,"Delete saved follow-up references",()=>{
+    if(!confirm("Delete these saved references? Existing action receipts and provider artifacts will not be deleted.")) return;
+    void run(async()=>{await post({op:"followup:delete",id:task.id});return ()=>{
+      box.replaceChildren();$("followupOutput").replaceChildren();notice("Saved references deleted. Receipts stay in Recent activity.");
+    };});
+  });
+}
 const followupButton = (box,label,handler) => {
   const button=add(box,"button",label);
   button.type="button";
@@ -838,10 +886,7 @@ on("followupSearch",async()=>{
     const label=add(choices,"label","Find times from (local)");
     const startInput=add(label,"input","");
     startInput.type="datetime-local";
-    const nextMonday=new Date();
-    nextMonday.setDate(nextMonday.getDate()+((8-nextMonday.getDay())%7||7));
-    nextMonday.setHours(9,0,0,0);
-    startInput.value=local(nextMonday);
+    startInput.value=defaultFollowupStart();
     followupButton(choices,"Read selected sources and availability",()=>run(async()=>{
       if(!thread.value || !doc.value) throw Error("Choose the exact Gmail thread and Google Doc.");
       const result=await post({op:"followupPrepare",threadId:thread.value,documentId:doc.value,
@@ -855,6 +900,20 @@ function showFollowup(result) {
   box.replaceChildren();
   add(box,"h3","Follow-up evidence and previews");
   const {thread,document:doc,availability}=result;
+  let checkpoint=result.task || null;
+  const blocked=(kind)=>Boolean(result.receipts?.some(receipt=>receipt.kind===kind));
+  followupReceipts(box,result.receipts);
+  if(!checkpoint) {
+    const savedBox=add(box,"div","");
+    const name=add(add(savedBox,"label","Task name (optional save)"),"input","");
+    name.maxLength=100;
+    name.value=(doc.title || "Client follow-up").slice(0,100);
+    add(savedBox,"p","Save names and source references for 30 days. Draft and note text, source content and credentials are not saved here.");
+    followupButton(savedBox,"Save follow-up references",()=>run(async()=>{
+      const out=await post({op:"followup:save",name:name.value.trim(),threadId:thread.id,documentId:doc.id,mailAccount:thread.account,driveAccount:doc.account,zone:availability.zone});
+      return ()=>{checkpoint=out.task;savedBox.replaceChildren();add(savedBox,"p",`Saved as ${checkpoint.name}. Use Find saved follow-ups to resume.`);};
+    }));
+  }
   add(box,"p",`Latest Gmail reply source: ${thread.source.subject} · ${thread.source.from} · ${thread.source.id}${thread.source.date ? " · "+when(thread.source.date) : ""}`);
   add(box,"pre",thread.source.body || "No supported text was returned.");
   add(box,"p",`Proposal: ${doc.title} · ${doc.id} · revision ${doc.revision}`);
@@ -866,14 +925,14 @@ function showFollowup(result) {
   draft.value=result.draft;
   draft.maxLength=6000;
   draft.rows=5;
-  followupButton(box,"Stage reply in Compose",()=>replyToThread({id:thread.id,messages:[thread.source]},draft.value,
-    {documentId:doc.id,revision:doc.revision,driveAccount:doc.account,calendarAccount:availability.account,slots:availability.slots}));
+  if(!blocked("draft")) followupButton(box,"Stage reply in Compose",()=>replyToThread({id:thread.id,messages:[thread.source]},draft.value,
+    {documentId:doc.id,revision:doc.revision,driveAccount:doc.account,calendarAccount:availability.account,slots:availability.slots,...(checkpoint ? {taskId:checkpoint.id} : {})}));
   const note=add(add(box,"label","Meeting note preview — review and complete before using"),"textarea","");
   note.value=result.note;
   note.rows=4;
   note.maxLength=6000;
   const eligible=doc.tabs.filter(tab=>tab.noteTarget);
-  if(eligible.length) {
+  if(eligible.length && !blocked("docNote")) {
     const target=add(add(box,"label","Destination tab for the note"),"select","");
     target.add(new Option("Choose a tab…",""));
     for(const tab of eligible) target.add(new Option(tab.title || tab.id,tab.id));
@@ -881,9 +940,9 @@ function showFollowup(result) {
     followupButton(box,"Review meeting note append",()=>run(async()=>{
       if(!target.value) throw Error("Choose the exact note destination tab.");
       return review({kind:"docNote",id:doc.id,revision:doc.revision,account:doc.account,tabId:target.value,text:note.value,
-        mailEvidence:{thread:thread.id,message:thread.source.id,account:thread.account}});
+        mailEvidence:{thread:thread.id,message:thread.source.id,account:thread.account,...(checkpoint?{taskId:checkpoint.id}:{})}});
     }));
-  } else add(box,"p","Note append unavailable here: the proposal has no fully readable destination tab. You can still review or copy this text.");
+  } else add(box,"p",blocked("docNote") ? "This task has already attempted the note append. Check its receipt before acting outside Account Desk." : "Note append unavailable here: the proposal has no fully readable destination tab. You can still review or copy this text.");
 }
 async function searchDrive(query, pageToken, account) {
   const {files: result} = await post({op:"files",query,pageToken,account});

@@ -1,4 +1,5 @@
 /* global files */
+import { followupCheckpoint, followupCheckpointReceipts, followupCheckpointAPI, followupTaskId } from "./followup-checkpoints.js";
 import { configuredMcpServers, mcpConnectionState } from "./mcp-connections.js";
 import { calendarFormatter, calendarWeekEnd, calendarSlots, calendarConflict } from "./calendar.js";
 import { practice } from "./practice.js";
@@ -295,7 +296,8 @@ function planFollowupSources(input,kind,threadId) {
   const slots=Array.isArray(input.slots)?input.slots:[];
   check(slots.length===2 && slots.every(slot=>typeof slot==="string" && /^20\d\d-\d\d-\d\dT\d\d:\d\d:00\.000Z$/.test(slot) && Date.parse(slot)>now && Date.parse(slot)<now+366*86400000) && Date.parse(slots[1])-Date.parse(slots[0])>=half,
     "Recheck two distinct future slots before reviewing the draft.");
-  return {documentId,revision,driveAccount,calendarAccount,slots};
+  if (input.taskId!==undefined) check(followupTaskId(input.taskId),"Select a valid saved follow-up.");
+  return {documentId,revision,driveAccount,calendarAccount,slots,...(input.taskId ? {taskId:input.taskId} : {})};
 }
 function plan(d, config) {
   const kind = d.kind;
@@ -361,7 +363,8 @@ function plan(d, config) {
     if (d.mailEvidence) {
       const thread=field(d.mailEvidence.thread,128), message=field(d.mailEvidence.message,128);
       check(/^[a-zA-Z0-9_-]+$/.test(thread) && /^[a-zA-Z0-9_-]+$/.test(message),"Select valid note source evidence.");
-      mailEvidence={thread,message,account:field(d.mailEvidence.account,254)};
+      if (d.mailEvidence.taskId!==undefined) check(followupTaskId(d.mailEvidence.taskId),"Select a valid saved follow-up.");
+      mailEvidence={thread,message,account:field(d.mailEvidence.account,254),...(d.mailEvidence.taskId?{taskId:d.mailEvidence.taskId}:{})};
     }
     return { kind, id, revision, tabId, account:field(d.account,254), text: field(d.text, 6000, true), ...(mailEvidence?{mailEvidence}:{}) };
   }
@@ -678,6 +681,11 @@ async function handle(env, ctx, owner, d) {
   }
   if (env.DESK_LOCAL === true && env.DESK_PRACTICE === true && d.op !== "status")
     return json({ error: "Live providers are unavailable in practice. Restart without practice mode to use them." }, 403);
+  if (typeof d.op === "string" && d.op.startsWith("followup:")) {
+    check(env.DESK_LOCAL === true,"Saved follow-ups are available only in the local workspace.");
+    const {status,...result}=await followupCheckpointAPI(db,owner,d,now);
+    return json(result,status||200);
+  }
   if (typeof d.op === "string" && d.op.startsWith("skills:")) {
     const { status, ...result } = await skills(db, owner, d, now);
     return json(result, status || 200);
@@ -976,10 +984,12 @@ async function handle(env, ctx, owner, d) {
       return json({mail:{account:mail.account,threads:mail.emails,partial:Boolean(mail.nextPageToken)},
         drive:{account:drive.account,docs:drive.files.filter(item=>item.kind==="doc"),partial:Boolean(drive.nextPageToken || drive.incomplete)}});
     }
-    const threadId=field(d.threadId,128), documentId=field(d.documentId,160);
+    const checkpoint=d.taskId ? await followupCheckpoint(db,owner,d.taskId,now) : null;
+    if (d.taskId) check(checkpoint,"Saved follow-up not found or expired.");
+    const threadId=field(checkpoint?.thread_id ?? d.threadId,128), documentId=field(checkpoint?.document_id ?? d.documentId,160);
     check(/^[a-zA-Z0-9_-]+$/.test(threadId) && /^[a-zA-Z0-9_-]+$/.test(documentId),"Choose a Gmail thread and Google Doc from the search.");
-    const mailAccount=field(d.mailAccount,254), driveAccount=field(d.driveAccount,254);
-    const zone=field(d.zone,80), start=field(d.start,40);
+    const mailAccount=field(checkpoint?.gmail_account ?? d.mailAccount,254), driveAccount=field(checkpoint?.drive_account ?? d.driveAccount,254);
+    const zone=field(checkpoint?.zone ?? d.zone,80), start=field(d.start,40);
     const first=Date.parse(start);
     check(/^20\d\d-\d\d-\d\dT\d\d:\d\d:00(?:\.000)?Z$/.test(start) && first>=now && first<now+365*86400000,
       "Select a future calendar search minute.");
@@ -1004,6 +1014,7 @@ async function handle(env, ctx, owner, d) {
       thread:{id:thread.id,account:thread.account,incomplete:thread.incomplete,source:{id:source.id,subject:source.subject,from:source.from,date:source.date,body:source.body?.slice(0,2500),reply:source.reply}},
       document:{id:document.id,title:document.title,account:document.account,revision:document.revision,omitted:document.omitted,tabs:document.tabs.slice(0,5).map(tab=>({title:tab.title,id:tab.tabId,text:tab.text.slice(0,1900),noteTarget:!document.omitted && Boolean(tab.tabId) && tab.text.endsWith("\n")}))},
       availability:{account:availability.account,slots,zone},
+      ...(checkpoint?{task:{id:checkpoint.id,name:checkpoint.name},receipts:await followupCheckpointReceipts(db,owner,checkpoint.id)}:{}),
       draft:`Hello,\n\nCould we set aside 30 minutes to discuss the proposal and any open questions? I can offer ${options[0]} or ${options[1]}. Please let me know whether either works for you.\n\nThanks`,
       note:`Meeting preparation\n- Review the latest message and current proposal.\n- Confirm the open questions and desired outcome with the client.\n- Confirm the attendee’s preferred time before booking.`,
     });
@@ -1324,6 +1335,17 @@ async function handle(env, ctx, owner, d) {
     }
   }
   const identity = service ? await googleIdentity(ctx, service) : null;
+  const taskId=p.followup?.taskId || p.mailEvidence?.taskId;
+  if (taskId) {
+    const checkpoint=await followupCheckpoint(db,owner,taskId,now);
+    check(checkpoint,"Saved follow-up not found or expired. Reopen the task.");
+    const matches=p.kind==="draft"
+      ? checkpoint.thread_id===p.threadId && checkpoint.gmail_account===identity && checkpoint.document_id===p.followup.documentId && checkpoint.drive_account===p.followup.driveAccount
+      : checkpoint.thread_id===p.mailEvidence.thread && checkpoint.gmail_account===p.mailEvidence.account && checkpoint.document_id===p.id && checkpoint.drive_account===identity;
+    check(matches,"Selected sources or accounts differ from the saved follow-up.");
+    const prior=await query("SELECT state FROM live_receipts WHERE owner=? AND followup_id=? AND kind=? AND state!='review' LIMIT 1",owner,taskId,p.kind).first();
+    check(!prior,"This saved task already attempted that action. Check its receipt; replay is blocked.");
+  }
   if (p.kind === "event" && p.calendarAccount)
     check(identity === p.calendarAccount, "The calendar account changed. Check availability again.");
   if (env.DESK_LOCAL === true && p.threadId) {
@@ -1399,14 +1421,15 @@ async function handle(env, ctx, owner, d) {
       now - 300000,
     ).run();
     const write = await query(
-      `INSERT INTO live_receipts(owner,fingerprint,kind,nonce,updated,state,receipt) VALUES(?,?,?,?,?,'review',?)
-  ON CONFLICT(owner,fingerprint) DO UPDATE SET nonce=excluded.nonce,updated=excluded.updated,receipt=excluded.receipt WHERE state='review'`,
+      `INSERT INTO live_receipts(owner,fingerprint,kind,nonce,updated,state,receipt,followup_id) VALUES(?,?,?,?,?,'review',?,?)
+  ON CONFLICT(owner,fingerprint) DO UPDATE SET nonce=excluded.nonce,updated=excluded.updated,receipt=excluded.receipt,followup_id=excluded.followup_id WHERE state='review'`,
       owner,
       fingerprint,
       p.kind,
       nonce,
       now,
       bound,
+      taskId || null,
     ).run();
     check(
       write.meta.changes,
@@ -1450,7 +1473,8 @@ async function handle(env, ctx, owner, d) {
   }
   const claim = await query(
     "UPDATE live_receipts SET state='dispatching',updated=?,receipt=NULL WHERE owner=? AND fingerprint=? AND nonce=? AND receipt=? AND state='review' AND updated>?" +
-      (p.kind === "tool" ? " AND COALESCE((SELECT revision FROM mcp_connection_state WHERE owner=? AND server_id=?),'initial')=?" : ""),
+      (p.kind === "tool" ? " AND COALESCE((SELECT revision FROM mcp_connection_state WHERE owner=? AND server_id=?),'initial')=?" : "") +
+      (taskId ? " AND followup_id=? AND EXISTS(SELECT 1 FROM followup_checkpoints c WHERE c.owner=? AND c.id=? AND c.expires>?) AND NOT EXISTS(SELECT 1 FROM live_receipts r WHERE r.owner=? AND r.followup_id=? AND r.kind=? AND r.state!='review')" : ""),
     Date.now(),
     owner,
     fingerprint,
@@ -1458,6 +1482,7 @@ async function handle(env, ctx, owner, d) {
     bound,
     Date.now() - 300000,
     ...(p.kind === "tool" ? [owner,remoteConfig.id,remoteConfig.revision] : []),
+    ...(taskId ? [taskId,owner,taskId,Date.now(),owner,taskId,p.kind] : []),
   ).run();
   check(
     claim.meta.changes,

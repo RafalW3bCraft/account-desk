@@ -16,7 +16,7 @@ test('connected follow-up prepares selected evidence, holds stale proposal or ca
     if(method==='docs_read') return ok({id:args.id,account,title:'Cedar proposal',revision,tabs:[{title:'Meeting notes',tabId:'tab_1',text:'Confirm training scope.\n'}]});
     if(method==='list_calendars') return ok({calendars:[{primary:true,access_role:'owner',id:account}]});
     if(method==='get_availability') return ok({calendars:[{busy:calendarBusy?[{start:args.time_min,end:args.time_max}]:[]}]});
-    if(method==='get_profile') return ok({email:account});
+    if(method==='get_profile' || method==='drive_identity') return ok({email:account});
     if(method==='create_draft') {writes++;assert.equal(args.thread_id,'thread_1');if(dropReply) throw Error('Fixture lost response after write');return ok({id:'fixture_draft'});}
     if(method==='send_email') sends++;
     throw Error('Unexpected method '+method);
@@ -66,4 +66,52 @@ test('connected follow-up prepares selected evidence, holds stale proposal or ca
   assert.equal((await call({op:'approve',...another,nonce:lost.nonce,approved:true})).status,422);
   assert.equal(writes,2);
   assert.equal(sends,0);
+});
+
+test('saved references are private, and a lost write response survives restart without replay',async t=>{
+  let writes=0;
+  const ok=structuredContent=>({status:'success',result:{structuredContent}});
+  const worker=await liveWorker(t,{async invoke(_id,method,args){
+    if(method==='get_thread') return ok({id:args.id,account,messages:[latest]});
+    if(method==='docs_read') return ok({id:args.id,account,revision:'rev_1',tabs:[{title:'Note',tabId:'t1',text:'Do not persist this document text.\n'}]});
+    if(method==='list_calendars') return ok({calendars:[{primary:true,access_role:'owner',id:account}]});
+    if(method==='get_availability') return ok({calendars:[{busy:[]}]});
+    if(method==='get_profile' || method==='drive_identity') return ok({email:account});
+    if(method==='create_draft') {writes++;throw Error('Response lost after a fixture write');}
+    if(method==='docs_append') return ok({revision:'rev_2',result:'fixture note saved'});
+    throw Error('Unexpected '+method);
+  }},{DESK_LOCAL:true},true);
+  const {call}=worker;
+  const save={op:'followup:save',name:'Cedar fixture',threadId:'thread_1',documentId:'doc_1',mailAccount:account,driveAccount:account,zone:'America/New_York'};
+  assert.equal((await call({...save,body:'private'})).status,422);
+  const {task}=await (await call(save)).json();
+  assert.ok(task.id);
+  assert.equal((await call({op:'followup:get',id:task.id},'other-owner')).status,404);
+  assert.deepEqual((await (await call({op:'followup:list'},'other-owner')).json()).tasks,[]);
+  const start=new Date(Math.ceil((Date.now()+86400000)/60000)*60000).toISOString();
+  const prepare={op:'followupPrepare',taskId:task.id,start,threadId:'wrong-thread'};
+  const data=await (await call(prepare)).json();
+  assert.equal(data.thread.id,'thread_1');
+  const approved={kind:'draft',threadId:'thread_1',inReplyTo:latest.id,to:latest.reply.address,subject:latest.reply.subject,body:data.draft,
+    followup:{taskId:task.id,documentId:'doc_1',revision:'rev_1',driveAccount:account,calendarAccount:account,slots:data.availability.slots}};
+  const altered={...approved,body:'alternative draft text'};
+  const [a,b]=await Promise.all([call({op:'review',...approved}),call({op:'review',...altered})]);
+  assert.equal(a.status,200);assert.equal(b.status,200);
+  const [one,two]=await Promise.all([a.json(),b.json()]);
+  const completions=await Promise.all([call({op:'approve',...approved,approved:true,nonce:one.nonce}),call({op:'approve',...altered,approved:true,nonce:two.nonce})]);
+  assert.equal(completions.filter(response=>response.status===200).length,0);
+  assert.equal(writes,1);
+  await worker.restart();
+  const after=await (await call({op:'followup:get',id:task.id})).json();
+  assert.deepEqual(after.receipts.map(({kind,state})=>({kind,state})),[{kind:'draft',state:'uncertain'}]);
+  assert.match((await (await call({op:'review',...altered})).json()).error,/already attempted/i);
+  assert.equal((await call({op:'approve',...approved,approved:true,nonce:one.nonce})).status,422);
+  const note={kind:'docNote',id:'doc_1',tabId:'t1',revision:'rev_1',account,text:'Independent reviewed note',mailEvidence:{taskId:task.id,thread:'thread_1',message:latest.id,account}};
+  const {nonce}=await (await call({op:'review',...note})).json();
+  assert.equal((await call({op:'approve',...note,approved:true,nonce})).status,200);
+  assert.equal(writes,1);
+  assert.doesNotMatch(JSON.stringify(worker.db.prepare('SELECT * FROM followup_checkpoints').all()),/Do not persist|proposal and any open questions/);
+  assert.equal((await call({op:'followup:delete',id:task.id})).status,200);
+  assert.equal((await call({op:'followup:get',id:task.id})).status,404);
+  assert.equal(worker.db.prepare("SELECT count(*) AS n FROM live_receipts WHERE followup_id=? AND state!='review'").get(task.id).n,2);
 });
