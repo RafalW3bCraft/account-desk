@@ -12,6 +12,8 @@
 - **Public repository:** https://github.com/RafalW3bCraft/account-desk
 - **Branch / verified commit:** `buildathon/account-desk-agent` at [`f4df4d5a86036d05df1e1e465d17b7d194ed7b3f`](https://github.com/RafalW3bCraft/account-desk/commit/f4df4d5a86036d05df1e1e465d17b7d194ed7b3f) (CI run `49837668012`)
 - **Public handoff:** https://rafalw3bcraft.github.io/account-desk/
+- **HackerSquad event / Builder Guide:** https://hackersquad.io/events/fireworks-ultra-fast-buildathon · https://hackersquad.io/events/fireworks-ultra-fast-buildathon/resources
+- **Technologies:** Node.js 22+, vanilla JavaScript/HTML/CSS, SQLite, optional Playwright + axe-core for local tests, bubblewrap for Code lab
 - **Reproducible setup:** `npm run practice` (fictional Cedar workspace, no keys); `npm test`; `npm run test:browser:all` (optional Playwright); full setup in `README.md` and `submission/README.md`
 - **Demo video:** [HackerSquad upload URL — human-narrated video required; AI voiceover prohibited]
 

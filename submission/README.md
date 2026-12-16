@@ -1,6 +1,6 @@
 # Fireworks Ultra-fast Buildathon submission package — Account Desk
 
-Status: **product implemented and verified; event submission NOT sent.** No HackerSquad intake attempt has been made because the official schedule says **HackerSquad submissions open Friday, December 18, 2026**, no intake link is published yet, and no explicit submission authorization or existing confirmation has been provided. Check for an existing confirmation before any submission attempt. Published deadline: **Monday, December 21, 2026 at 07:59 UTC**.
+Status: **product implemented and verified; event submission NOT sent.** No HackerSquad submission attempt has been made because the official Fireworks schedule says **HackerSquad submissions open Friday, December 18, 2026**, HackerSquad builder tools require sign-in, and no explicit submission authorization or registration confirmation has been provided. The public HackerSquad event page and Builder Guide are listed below; check for an existing confirmation before any submission attempt. Published deadline: **Monday, December 21, 2026 at 07:59 UTC**.
 
 Verified public commits: [`f4df4d5`](https://github.com/RafalW3bCraft/account-desk/commit/f4df4d5a86036d05df1e1e465d17b7d194ed7b3f) (CI run `49837668012`) and [`40e94ec`](https://github.com/RafalW3bCraft/account-desk/commit/40e94ec2fbd2dcd39885288163adee6bb3c470c7) (CI run `49817832384`), both with `verify` and `browser` jobs passing. `main` was fast-forwarded once to `40e94ec` at the user's explicit request; the later acceptance fixes in `f4df4d5` were pushed only to `buildathon/account-desk-agent`. CI runs the browser workflows with Firefox because GitHub-hosted Ubuntu runners restrict Chromium's OS sandbox; Chromium with its sandbox enabled is verified on the local development host (practice, connected and workspace workflows all pass).
 
@@ -117,6 +117,14 @@ Private acceptance screenshots and `results.json` are outside Git at `../account
 - Browser runner and Code lab are local-only and unavailable in the hosted build. The browser runner refuses passwords, verification codes, consequential controls, popups, downloads and off-allowlist origins.
 - No invitation email is sent by Drive sharing. Calendar events are private with no guests. Skills are data-only manifests and never execute scripts.
 - Eligibility uncertainty: Account Desk is an integrated product built inside an existing codebase. The organizers' treatment of integrated projects is not confirmed here; do not contact organizers without authorization. The event work is clearly separated from prior Account Desk history above.
+
+## HackerSquad intake status (2026-12-16)
+
+- Official event page: https://hackersquad.io/events/fireworks-ultra-fast-buildathon
+- Official Builder Guide: https://hackersquad.io/events/fireworks-ultra-fast-buildathon/resources
+- Builder tools require sign-in (`/builders/login?callbackUrl=.../builder#project`). The project form asks for project name, description, repository link, technologies, team roster, and a video demo. Saving a draft does not submit; after submission, judges see the latest saved version.
+- The Fireworks schedule still says HackerSquad submissions open **Friday, December 18, 2026**. The HackerSquad Builder Guide currently shows "Submission deadline: Not announced yet" and no event-specific extra instructions; two public projects are listed as submitted Dec 15–16, 2026. This does not confirm this builder's registration or authorize this submission.
+- Do not submit until the builder confirms registration/track/team and explicitly authorizes submission in the executing session.
 
 ## Submission gates before HackerSquad intake
 
