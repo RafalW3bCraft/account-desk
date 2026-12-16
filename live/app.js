@@ -2368,6 +2368,9 @@ on("skillSave", async () => {
 
 /* ---------- Conversation-first workspace, sidebar and agent tasks ---------- */
 let conversation = [];
+let sidebarLoaded = false;
+let connectorsLoaded = false;
+let sidebarRefreshTimer = null;
 let conversationId = null;
 let activeTask = null;
 let lastGoal = "";
@@ -2810,9 +2813,6 @@ async function loadRecentTasks(query = "") {
     button.onclick = () => run(() => openTask(task.id));
   }
 }
-let sidebarLoaded = false;
-let connectorsLoaded = false;
-let sidebarRefreshTimer = null;
 function refreshSidebarLists() {
   if (!access || access.practice) return;
   clearTimeout(sidebarRefreshTimer);
