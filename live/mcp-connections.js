@@ -20,11 +20,15 @@ export function configuredMcpServers(env, safeEndpoint) {
   return [...result.values()];
 }
 export async function mcpConnectionState(db,owner,servers) {
-  if(!servers.length) return [];
   const stored=(await db.prepare('SELECT server_id,enabled,revision FROM mcp_connection_state WHERE owner=?').bind(owner).all()).results;
   const byId=new Map(stored.map(row=>[row.server_id,row]));
-  return servers.map(server=>{
+  const admin=servers.map(server=>{
     const state=byId.get(server.id);
-    return {...server,enabled:state?Boolean(state.enabled):server.enabled,revision:state?.revision || 'initial'};
+    return {...server,enabled:state?Boolean(state.enabled):server.enabled,revision:state?.revision || 'initial',source:'admin'};
   });
+  const own=(await db.prepare('SELECT * FROM mcp_servers WHERE owner=? ORDER BY created,id').bind(owner).all()).results.map(row=>({
+    id:row.id,name:row.name,server:row.url,tools:JSON.parse(row.tools),protocol:row.protocol,
+    requiresToken:Boolean(row.requires_token),enabled:Boolean(row.enabled),revision:row.revision,source:'owner',
+  }));
+  return [...admin,...own];
 }

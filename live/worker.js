@@ -4,6 +4,7 @@ import { registrySnapshot, getTool } from "./registry.js";
 import { agentAPI } from "./agent.js";
 import { conversationAPI } from "./conversations.js";
 import { auditAPI, recordAudit } from "./audit.js";
+import { mcpServerAPI } from "./mcp-servers.js";
 import { configuredMcpServers, mcpConnectionState } from "./mcp-connections.js";
 import { calendarFormatter, calendarWeekEnd, calendarSlots, calendarConflict } from "./calendar.js";
 import { practice } from "./practice.js";
@@ -817,13 +818,22 @@ async function handle(env, ctx, owner, d, internal = false) {
   const remoteConnections = d.op === "status" || remote || managesMcp
     ? await mcpConnectionState(db,owner,configuredMcpServers(env,endpoint)) : [];
   const remoteConfig = d.mcpServer === undefined ? remoteConnections[0] : remoteConnections.find(server=>server.id===d.mcpServer);
+  if (typeof d.op === "string" && d.op.startsWith("mcpServer:")) {
+    const { status, ...result } = await mcpServerAPI(db, owner, d, now, env, endpoint);
+    return json(result, status || 200);
+  }
   if (managesMcp) {
     check(remoteConfig && typeof d.mcpServer === "string", "Choose a configured MCP server.");
     check(!d.key && ["enable","disable","disconnect"].includes(d.change), "Choose an enable, disable, or disconnect action without credentials.");
     const enabled = d.change === "enable" || d.change === "disconnect" && remoteConfig.enabled;
-    await query(`INSERT INTO mcp_connection_state(owner,server_id,enabled,revision,updated) VALUES(?,?,?,?,?)
-      ON CONFLICT(owner,server_id) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,updated=excluded.updated`,
-      owner,remoteConfig.id,Number(enabled),crypto.randomUUID(),now).run();
+    if (remoteConfig.source === "owner") {
+      await query("UPDATE mcp_servers SET enabled=?,revision=?,updated=? WHERE owner=? AND id=?",
+        Number(enabled),crypto.randomUUID(),now,owner,remoteConfig.id).run();
+    } else {
+      await query(`INSERT INTO mcp_connection_state(owner,server_id,enabled,revision,updated) VALUES(?,?,?,?,?)
+        ON CONFLICT(owner,server_id) DO UPDATE SET enabled=excluded.enabled,revision=excluded.revision,updated=excluded.updated`,
+        owner,remoteConfig.id,Number(enabled),crypto.randomUUID(),now).run();
+    }
     return json({result:d.change === "disconnect" ? "Local connection reviews invalidated. Revoke the credential at the provider if needed." : enabled ? "MCP server enabled for this owner." : "MCP server disabled for this owner."});
   }
   if (remote) check(remoteConfig?.enabled, "Choose and enable a configured MCP server.");
@@ -1625,7 +1635,7 @@ async function handle(env, ctx, owner, d, internal = false) {
   }
   const claim = await query(
     "UPDATE live_receipts SET state='dispatching',updated=?,receipt=NULL WHERE owner=? AND fingerprint=? AND nonce=? AND receipt=? AND state='review' AND updated>?" +
-      (p.kind === "tool" ? " AND COALESCE((SELECT revision FROM mcp_connection_state WHERE owner=? AND server_id=?),'initial')=?" : "") +
+      (p.kind === "tool" ? " AND COALESCE((SELECT revision FROM mcp_servers WHERE owner=? AND id=?),(SELECT revision FROM mcp_connection_state WHERE owner=? AND server_id=?),'initial')=?" : "") +
       (taskId ? " AND followup_id=? AND EXISTS(SELECT 1 FROM followup_checkpoints c WHERE c.owner=? AND c.id=? AND c.expires>?) AND NOT EXISTS(SELECT 1 FROM live_receipts r WHERE r.owner=? AND r.followup_id=? AND r.kind=? AND r.state!='review')" : ""),
     Date.now(),
     owner,
@@ -1633,7 +1643,7 @@ async function handle(env, ctx, owner, d, internal = false) {
     d.nonce,
     bound,
     Date.now() - 300000,
-    ...(p.kind === "tool" ? [owner,remoteConfig.id,remoteConfig.revision] : []),
+    ...(p.kind === "tool" ? [owner,remoteConfig.id,owner,remoteConfig.id,remoteConfig.revision] : []),
     ...(taskId ? [taskId,owner,taskId,Date.now(),owner,taskId,p.kind] : []),
   ).run();
   check(

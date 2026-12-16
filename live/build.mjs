@@ -20,12 +20,13 @@ const modules = [
   "skills.js",
   "calendar.js",
   "mcp-connections.js",
+  "mcp-servers.js",
   "followup-checkpoints.js",
   "agent.js",
   "worker.js",
 ];
 const internal =
-  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar|mcp-schema|mcp-connections|followup-checkpoints|registry|audit|conversations|agent)\.js";$/gm;
+  /^import\s*\{[\w\s,]+\}\s*from "\.\/(?:providers|mcp|practice|memory|skills|calendar|mcp-schema|mcp-connections|mcp-servers|followup-checkpoints|registry|audit|conversations|agent)\.js";$/gm;
 let bundle = "const files=" + JSON.stringify(files) + ";\n";
 for (const name of modules) {
   const source = (await read(name)).replace(internal, "");
