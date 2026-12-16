@@ -1,4 +1,5 @@
 /* global files */
+import { practice } from "./practice.js";
 import { deskRpc } from "./mcp.js";
 import {
   api,
@@ -563,6 +564,14 @@ async function handle(env, ctx, owner, d) {
   ).run();
   if (!count.meta.changes)
     return json({ error: "Too many requests. Wait a minute." }, 429);
+  if (typeof d.op === "string" && d.op.startsWith("practice:")) {
+    if (env.DESK_LOCAL !== true || env.DESK_PRACTICE !== true)
+      return json({ error: "Practice mode is only available in its local workspace." }, 404);
+    const { status, ...result } = await practice(db, owner, d, now);
+    return json(result, status || 200);
+  }
+  if (env.DESK_LOCAL === true && env.DESK_PRACTICE === true && d.op !== "status")
+    return json({ error: "Live providers are unavailable in practice. Restart without practice mode to use them." }, 403);
   if (d.op === "builtin") {
     const lookup =
       !env.DESK_LOCAL && ctx?.props?.CONNECTORS
@@ -679,6 +688,7 @@ async function handle(env, ctx, owner, d) {
       hasMore: rows.results.length > 30,
       unresolved: pending.total,
       local: env.DESK_LOCAL === true,
+      practice: env.DESK_LOCAL === true && env.DESK_PRACTICE === true,
       google: env.DESK_LOCAL
         ? Boolean(env.DESK_LOCAL_GOOGLE)
         : Boolean(ctx?.props?.CONNECTORS),

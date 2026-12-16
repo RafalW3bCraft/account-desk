@@ -908,6 +908,10 @@ addAssist(
 );
 
 on("ask", async () => {
+  if (access?.practice) {
+    await practiceUI("start", {goal: val("prompt")});
+    return;
+  }
   const prompt = val("prompt"),
     task = val("purpose"),
     model = modelForTask();
@@ -1247,6 +1251,10 @@ function render(out, append = false) {
     }
   }
   access = out;
+  $("practicePanel").hidden = !out.practice;
+  $("startPractice").hidden = !out.practice;
+  $("workspaceMode").textContent = out.practice ? "FICTIONAL PRACTICE · NO LIVE PROVIDERS" : "PRIVATE WORKSPACE";
+  document.body.classList.toggle("practice-workspace", out.practice === true);
   loadRoutes();
   if (out.local) {
     $("signin").hidden = true;
@@ -1473,3 +1481,130 @@ showPast();
 refreshKeys();
 navigate();
 run(refresh);
+
+let practiceTask = null;
+let practiceWorking = false;
+const practiceReviews = new Map();
+const practiceExample = "Find the latest message about the Cedar renewal, check the proposal in Drive, find two times next week, prepare my reply and meeting note, then show me exactly what you need me to approve.";
+function practiceButton(parent, label, handler) {
+  const button = add(parent, "button", label);
+  button.type = "button";
+  button.addEventListener("click", handler);
+  return button;
+}
+async function practiceUI(op, data = {}) {
+  if (practiceWorking || !access?.practice) return;
+  practiceWorking = true;
+  const status = $("practiceStatus");
+  status.textContent = "Checking the practice workspace…";
+  try {
+    const response = await fetch("/api", {
+      method:"POST", headers:{"content-type":"application/json"}, redirect:"error",
+      signal:AbortSignal.timeout(10000), body:JSON.stringify({op:`practice:${op}`, ...data}),
+    });
+    const out = await response.json();
+    if (op === "get" || op === "start" || op === "delete") practiceReviews.clear();
+    if (out.approval) practiceReviews.set(out.approval.action, out.approval);
+    if (["edit","approve","decline"].includes(op)) practiceReviews.delete(data.action);
+    if (out.task || out.deleted) {
+      practiceTask = out.task || null;
+      renderPractice();
+    }
+    if (!response.ok) throw Error(out.error || "Practice operation unavailable.");
+    if (out.ids) {
+      const list = $("practiceList");
+      list.replaceChildren();
+      if (!out.ids.length) add(list,"p","No saved practice tasks.");
+      for (const id of out.ids) practiceButton(list, `Open Cedar task ${id.slice(0,8)}`, () => practiceUI("get", {id}));
+    }
+    if (out.deleted) $("practiceList").replaceChildren();
+    if (out.artifact) {
+      const blob = new Blob([`${out.artifact.subject}\n${out.artifact.target}\n\n${out.artifact.body}\n\nPractice receipt ${out.artifact.receipt}\n`],{type:"text/plain;charset=utf-8"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      a.href=url;
+      a.download=`cedar-${data.action}.txt`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+    status.textContent = ({start:"Evidence read. Review each output separately.",change:"Fixture changed. Only affected, unsaved previews are held.",refresh:"Affected previews refreshed. Review replacements before saving.",review:"Ready for your approval; nothing has been written.",approve:"Saved and read back from the practice database.",decline:"Approval declined. Nothing was saved.",edit:"Edit saved to the preview. Review the new revision.",delete:"Practice task deleted.",artifact:"Practice artifact downloaded."})[op] || "Practice workspace updated.";
+  } catch (error) {
+    status.textContent = op === "approve"
+      ? `${error.message || "Approval response unavailable."} Reload the task to check the receipt before trying again.`
+      : (error.message || "Could not load the practice workspace. Reopen the task before retrying.");
+  } finally {
+    practiceWorking=false;
+    status.focus({preventScroll:true});
+  }
+}
+function renderPractice() {
+  const target=$("practiceResult");
+  target.replaceChildren();
+  if (!practiceTask) return;
+  const {id,actions,evidence}=practiceTask;
+  add(target,"h3",`Cedar renewal follow-up · ${id.slice(0,8)}`);
+  add(target,"p","Plan: read the latest message and proposal, check organizer availability, then review a draft and meeting note. Nothing is sent or booked.");
+  const list=add(target,"ul","");
+  for (const source of Object.values(evidence)) {
+    const row=add(list,"li",`${source.title} · ${source.id} · revision ${source.revision}. ${source.detail}`);
+    if (source.slots) add(row,"p",source.slots.map(when).join(" or ")+` (${zone}; UTC: ${source.slots.join(" or ")})`);
+  }
+  const controls=add(target,"div","");
+  controls.className="actions";
+  practiceButton(controls,"Reload practice task",() => practiceUI("get",{id}));
+  practiceButton(controls,"Simulate proposal change",() => practiceUI("change",{id,source:"proposal"})).disabled=evidence.proposal.revision>1;
+  practiceButton(controls,"Simulate occupied slot",() => practiceUI("change",{id,source:"calendar"})).disabled=evidence.calendar.revision>1;
+  if (Object.values(actions).some(a=>a.state==="stale")) practiceButton(controls,"Refresh affected previews",() => practiceUI("refresh",{id}));
+  practiceButton(controls,"Delete practice task",() => {
+    if (confirm("Delete this practice task and its saved artifacts?")) void practiceUI("delete",{id});
+  });
+  for (const [action, preview] of Object.entries(actions)) {
+    const card=add(target,"article","");
+    card.className="practice-card";
+    const name=action==="draft" ? "Threaded reply draft" : "Meeting note";
+    add(card,"h4",name);
+    add(card,"p",`${preview.target} · revision ${preview.revision} · ${preview.state}`);
+    add(card,"p",`Evidence used: ${Object.entries(preview.dependencies).map(([key, revision]) => `${evidence[key].id} revision ${revision}`).join(", ")}`);
+    add(card,"b",preview.subject);
+    const payload={id,action,revision:preview.revision};
+    if (["verified","stale"].includes(preview.state)) {
+      practiceReviews.delete(action);
+      add(card,"pre",preview.body);
+      if (preview.state==="verified") {
+        add(card,"p",`Verified practice receipt: ${preview.receipt}`);
+        practiceButton(card,`Download verified ${action}`,() => practiceUI("artifact",{id,action}));
+      } else add(card,"p","Held because the cited evidence changed. Refresh before reviewing again.");
+      continue;
+    }
+    const approval=practiceReviews.get(action);
+    if (approval?.revision===preview.revision && approval.expires>Date.now()) {
+      add(card,"pre",preview.body);
+      add(card,"p",`Approve this exact text for the destination above by ${when(approval.expires)}.`);
+      const review={...payload,nonce:approval.nonce};
+      practiceButton(card,`Approve and save practice ${action}`,() => practiceUI("approve",review));
+      practiceButton(card,`Decline ${action}`,() => practiceUI("decline",review));
+    } else {
+      const label=add(card,"label",`Edit ${name.toLowerCase()}`);
+      const editor=add(card,"textarea","");
+      editor.id=`practice-edit-${action}`;
+      label.htmlFor=editor.id;
+      editor.value=preview.body;
+      editor.rows=6;
+      editor.maxLength=4000;
+      const save=practiceButton(card,`Update ${action} preview`,() => practiceUI("edit",{...payload,body:editor.value}));
+      const review=practiceButton(card,`Review ${action} for approval`,() => practiceUI("review",payload));
+      function sync() {
+        const dirty=editor.value!==preview.body;
+        save.hidden=!dirty;
+        review.hidden=dirty;
+      }
+      editor.addEventListener("input",sync);
+      sync();
+    }
+  }
+}
+$("practiceExample").addEventListener("click", () => {
+  $("prompt").value=practiceExample;
+  $("prompt").focus();
+});
+$("practiceRecent").addEventListener("click", () => practiceUI("list"));

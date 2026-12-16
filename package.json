@@ -11,6 +11,8 @@
     "start": "node live/start.mjs",
     "dev": "node live/start.mjs",
     "build": "node live/build.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "practice": "node live/start.mjs --practice",
+    "test:browser": "node test/browser/practice.mjs"
   }
 }

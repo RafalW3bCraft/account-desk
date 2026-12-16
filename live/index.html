@@ -18,7 +18,7 @@
     <main>
       <div class="heading">
         <div>
-          <small>PRIVATE WORKSPACE</small>
+          <small id="workspaceMode">PRIVATE WORKSPACE</small>
           <h1 id="heading" tabindex="-1">Work assistant</h1>
         </div>
         <span id="zone"></span>
@@ -94,6 +94,7 @@
                 sensitive details. Earlier replies are only included if you add
                 them. Inference may use credits.
               </p>
+              <button type="submit" id="startPractice" hidden>Prepare fictional follow-up</button>
               <button id="askNim" hidden>Ask NVIDIA</button>
               <a id="addNim" href="#connections/nim">Add NVIDIA key</a>
               <details>
@@ -115,6 +116,17 @@
                 >
               </details>
             </form>
+            <section id="practicePanel" aria-labelledby="practiceHeading" hidden>
+              <h2 id="practiceHeading">Cedar practice workspace</h2>
+              <p>Fictional inbox, files and calendar. No account is connected here. Approved artifacts stay in the local practice database for up to 24 hours.</p>
+              <div class="actions">
+                <button id="practiceExample" type="button" class="secondary">Use Cedar example</button>
+                <button id="practiceRecent" type="button" class="secondary">Find saved practice tasks</button>
+              </div>
+              <p id="practiceStatus" role="status" tabindex="-1"></p>
+              <div id="practiceList"></div>
+              <div id="practiceResult"></div>
+            </section>
             <details id="past">
               <summary id="pastCount">Assistant history</summary>
               <p>

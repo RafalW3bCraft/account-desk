@@ -8,9 +8,10 @@ import { Readable } from "node:stream";
 import { spawn } from "node:child_process";
 
 const env = process.env;
+const isPractice = env.DESK_PRACTICE === "1" || process.argv.includes("--practice");
 process.umask(0o077);
 mkdirSync(".local", { recursive: true });
-const db = new DatabaseSync(".local/live.sqlite");
+const db = new DatabaseSync(isPractice ? ".local/practice.sqlite" : ".local/live.sqlite");
 db.exec("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)");
 for (const name of readdirSync("drizzle")
   .filter((s) => s.endsWith(".sql"))
@@ -207,6 +208,7 @@ const runtime = {
   DESK_LOCAL_GITHUB: Boolean(env.DESK_GITHUB_TOKEN),
   DESK_MCP_TOOLS: env.DESK_MCP_TOOLS,
   DESK_LOCAL: true,
+  DESK_PRACTICE: isPractice,
   DESK_SLACK_CHANNEL: env.DESK_SLACK_CHANNEL,
   DESK_NOTION_PAGE: env.DESK_NOTION_PAGE,
 };

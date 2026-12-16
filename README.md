@@ -38,3 +38,30 @@ Gmail supports search, draft creation and sending to one address. Calendar check
 - `docs/` is the public GitHub Pages project handoff. It has no authority to call the private service.
 
 This is a release candidate. See the release gates for unresolved operating and provider requirements.
+
+## Fictional Cedar practice workspace
+
+Run `npm run practice` and open `http://127.0.0.1:5173/`. In the assistant,
+choose **Use Cedar example** (or type a Cedar renewal follow-up), then choose
+**Prepare fictional follow-up**. Review the cited mail, proposal and organizer
+availability. The two previews are separate: approving one does not approve
+or save the other. Simulate an occupied slot or proposal change to hold affected
+previews, refresh them, and review the new versions. Download saved outputs by
+receipt, or use **Find saved practice tasks** after a reload or restart.
+
+Practice is local-only and uses `.local/practice.sqlite`, separate from the
+ordinary workspace. It rejects live provider calls. A saved draft or note is a
+fixture artifact, not a real Gmail draft, note, booking, invitation, or send.
+Practice does not store prompts, but edited preview text and saved artifacts are
+retained; do not enter real client or account details. Delete tasks in the UI.
+Tasks become inaccessible after 24 hours and expired rows are deleted when
+listing or creating practice tasks. SQLite deletion is not secure disk erasure.
+
+Run `node --test test/practice.test.mjs` for SQLite and compiled Worker checks.
+On a development host that can bind loopback, install Playwright as a local test
+tool (`npm install --no-save --package-lock=false playwright`, then
+`npx playwright install chromium firefox`). Run `npm run test:browser` and
+`DESK_BROWSER=firefox npm run test:browser`; set `DESK_HEADED=1` for a visible
+browser. The command builds in a temporary directory, starts its own loopback
+server, and uses fictional data only. Chromium must support its OS sandbox;
+do not turn it off to pass the test.

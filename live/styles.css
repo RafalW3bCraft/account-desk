@@ -374,3 +374,12 @@ summary {
   color: #175749;
   overflow-wrap: anywhere;
 }
+
+.practice-workspace #ask > :not([for="prompt"], #prompt, #startPractice),
+.practice-workspace #assistant > .quick,
+.practice-workspace #assistant > .actions,
+.practice-workspace #past { display: none; }
+#practicePanel { margin-block: 1rem; }
+#practicePanel button { margin: .25rem .5rem .25rem 0; }
+.practice-card { border: 1px solid #b8cfc5; border-radius: .5rem; padding: 1rem; margin-block: .75rem; overflow-wrap: anywhere; }
+.practice-card pre { white-space: pre-wrap; }
