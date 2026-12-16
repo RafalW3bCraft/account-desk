@@ -1,4 +1,5 @@
 import "./build.mjs";
+import { applyMigrations } from "./database.mjs";
 import { readGoogleFiles, GoogleFilesError } from "./google-files.mjs";
 import { buildGmailMessage, writeGmailReply } from "./gmail-reply.mjs";
 import { appendDoc, appendSheetRow } from "./google-write.mjs";
@@ -7,7 +8,7 @@ import { AssistantError, RateLimited, payload } from "./providers.js";
 const { default: app } = await import("../dist/server/index.js");
 import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import { spawn } from "node:child_process";
@@ -17,21 +18,7 @@ const isPractice = env.DESK_PRACTICE === "1" || process.argv.includes("--practic
 process.umask(0o077);
 mkdirSync(".local", { recursive: true });
 const db = new DatabaseSync(isPractice ? ".local/practice.sqlite" : ".local/live.sqlite");
-db.exec("CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY)");
-for (const name of readdirSync("drizzle")
-  .filter((s) => s.endsWith(".sql"))
-  .sort()) {
-  if (db.prepare("SELECT 1 FROM migrations WHERE name=?").get(name)) continue;
-  db.exec("BEGIN");
-  try {
-    db.exec(readFileSync("drizzle/" + name, "utf8"));
-    db.prepare("INSERT INTO migrations VALUES(?)").run(name);
-    db.exec("COMMIT");
-  } catch (err) {
-    db.exec("ROLLBACK");
-    throw err;
-  }
-}
+applyMigrations(db);
 const DB = {
   prepare(sql) {
     const stmt = db.prepare(sql);

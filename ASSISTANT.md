@@ -212,3 +212,16 @@ it. The adapter verifies that the exact note was appended at the end of that
 same tab, not merely that matching text appears somewhere in the document.
 Appending is unavailable when content is omitted or the selected tab cannot
 be read back reliably.
+
+### Local SQLite backup and migration recovery
+
+Before installing a new version, stop Account Desk and copy its entire
+private `.local` directory to an access-controlled backup. Preserve any
+SQLite sidecar files with their database, and keep practice and live data
+separate. Test restoration in a separate checkout: copy the backup there,
+inspect its SQLite integrity, and start the matching release on loopback.
+Keep that restored copy disconnected from real write credentials during
+verification. Do not reopen a newer database in an older release; startup
+rejects unknown migration versions. The migration tests use only synthetic
+records and disposable files; they cover transaction rollback, interrupted
+writes, two concurrent migrators and restoration from a SQLite snapshot.
