@@ -2247,8 +2247,11 @@ function renderMemoryPreview() {
     notice("Memory preview added to the composer. Review before asking a model.");
   };
 }
+let memoryLoadEpoch = 0;
 async function loadMemory(query = "") {
+  const epoch = ++memoryLoadEpoch;
   const out = await memoryRequest("list", { query });
+  if (epoch !== memoryLoadEpoch) return;
   memoryRows = out.memories;
   renderMemoryList();
   memoryStatus(query ? `${out.total} matching memories.` : `${out.total} saved memories.`);
@@ -2336,8 +2339,11 @@ function renderSkills() {
     }
   }
 }
+let skillLoadEpoch = 0;
 async function loadSkills(query = "") {
+  const epoch = ++skillLoadEpoch;
   const out = await skillRequest("catalog", { query });
+  if (epoch !== skillLoadEpoch) return;
   skillRows = out.skills;
   renderSkills();
   skillStatus(query ? `${out.skills.length} matching skills.` : `${out.skills.length} skills in the catalog.`);
@@ -2747,8 +2753,11 @@ async function openConversation(id) {
   renderConversation();
   updateComposerControls();
 }
+let conversationListEpoch = 0;
 async function loadConversationList(query = "") {
+  const epoch = ++conversationListEpoch;
   const out = await post({ op: "conversation:list", query });
+  if (epoch !== conversationListEpoch) return;
   savedConversations = out.conversations;
   const box = $("conversationList");
   box.replaceChildren();
@@ -2778,8 +2787,11 @@ async function loadConversationList(query = "") {
     };
   }
 }
+let recentTaskEpoch = 0;
 async function loadRecentTasks(query = "") {
+  const epoch = ++recentTaskEpoch;
   const out = await post({ op: "agent:list" });
+  if (epoch !== recentTaskEpoch) return;
   const needle = query.trim().toLowerCase();
   recentAgentTasks = needle ? out.tasks.filter((task) => task.title.toLowerCase().includes(needle)) : out.tasks;
   const box = $("recentTasks");
