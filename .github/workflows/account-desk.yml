@@ -22,7 +22,7 @@ jobs:
           status=$?
           cat /tmp/test.log
           if [ "$status" -ne 0 ]; then
-            tail -80 /tmp/test.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | cut -c1-60000 | awk '{print "::error::" $0}'
+            tail -c 3500 /tmp/test.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | awk '{print "::error::" $0}'
           fi
           exit "$status"
       - name: Build, syntax and clean install
@@ -32,7 +32,7 @@ jobs:
           status=$?
           cat /tmp/build.log
           if [ "$status" -ne 0 ]; then
-            tail -80 /tmp/build.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | cut -c1-60000 | awk '{print "::error::" $0}'
+            tail -c 3500 /tmp/build.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | awk '{print "::error::" $0}'
           fi
           exit "$status"
   browser:
@@ -61,6 +61,6 @@ jobs:
           status=$?
           cat /tmp/browser.log
           if [ "$status" -ne 0 ]; then
-            tail -120 /tmp/browser.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | cut -c1-60000 | awk '{print "::error::" $0}'
+            tail -c 3500 /tmp/browser.log | sed 's/%/%25/g; s/\r//g' | tr '\n' '|' | awk '{print "::error::" $0}'
           fi
           exit "$status"
