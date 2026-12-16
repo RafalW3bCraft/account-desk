@@ -1465,19 +1465,6 @@ on("basicTools", async (name) => {
       { result: lines.join("\n"), link: "https://github.com/" + repository },
       "MCP · " + repository,
     );
-    // Only the built-in public handoff can supply a Release Lens selection.
-    // Do not carry a connected account's private activity or token to the lens.
-    const commits = data.commits?.filter(c => /^[a-f0-9]{40}$/i.test(c.sha));
-    if (commits?.length && repository === val("publicRepo")) {
-      const box = $("output");
-      add(box, "h3", "Review a public commit in Release Lens");
-      const actions = add(box, "div", "");
-      actions.className = "actions";
-      for (const { sha } of commits) {
-        const params = new URLSearchParams({ repository, sha });
-        link(actions, "Review " + sha.slice(0, 8), "/lens/#" + params);
-      }
-    }
     $("taskState").textContent = "Public GitHub · " + repository;
   };
 });
