@@ -37,7 +37,7 @@ try {
   for (const file of ["live", "drizzle", ".openai", "package.json"]) await cp(new URL(`../../${file}`, import.meta.url), join(temp, file), { recursive: true });
   await cp(new URL("./google-fixture.mjs", import.meta.url), join(temp, "google-fixture.mjs"));
   try { await symlink(join(process.cwd(), "node_modules"), join(temp, "node_modules")); } catch {}
-  await writeFile(statePath, JSON.stringify({ revision: "rev_1", drafts: [], docText: "Training scope needs confirmation.\n", busy: false, sent: [] }), { mode: 0o600 });
+  await writeFile(statePath, JSON.stringify({ revision: "rev_1", drafts: [], docText: "Training scope needs confirmation.\n", busy: false, sent: [], events: [] }), { mode: 0o600 });
 
   // Controlled page for the isolated browser runner.
   pageServer = createServer((req, res) => {
@@ -110,6 +110,9 @@ try {
     assert.equal(location.searchParams.get("code_challenge_method"), "S256");
     assert.ok(location.searchParams.get("state"));
     assert.ok(location.searchParams.get("code_challenge"));
+    await page.goto(base + "/#connections?oauth=success");
+    await page.locator("#connections").waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Assistant", exact: true }).click();
   });
 
   await step("flagship agent journey reads sources, cites evidence, edits, approves and recovers from a changed source", async () => {
@@ -145,7 +148,11 @@ try {
     assert.match(await page.locator("#prompt").inputValue(), /Follow-up about/);
     await page.locator("#prompt").fill("Search Gmail for Cedar renewal");
     await click("Plan & act");
-    await visible("1 matching thread(s)");
+    await page.waitForFunction(() => {
+      const turns = [...document.querySelectorAll("#conversation .turn.assistant")];
+      const last = turns.at(-1)?.textContent || "";
+      return turns.length >= 2 && last.toLowerCase().includes("gmail search · cedar renewal") && last.includes("1 matching thread(s)");
+    });
     assert.equal(await page.locator("#conversation .turn.user").count(), 2);
     await page.locator("#prompt").fill("");
     await click("Save chat");
@@ -281,6 +288,41 @@ try {
     await click("Send saved Gmail draft");
     await visible("Draft sent and confirmed by Gmail.");
     assert.equal(JSON.parse(await readFile(statePath, "utf8")).sent.length, 1);
+    await page.locator("#reviewSend").waitFor({ state: "visible" });
+    await page.locator("#draftContext").waitFor({ state: "hidden" });
+  });
+
+  await step("private Calendar events can be created, reopened for edit and cancelled from receipts", async () => {
+    const readState = async () => JSON.parse(await readFile(statePath, "utf8"));
+    await page.getByRole("link", { name: "Calendar", exact: true }).click();
+    await click("Find 30-minute slots");
+    await visible("Choose a free 30-minute slot");
+    await page.locator("#slots").getByRole("button").first().click();
+    await page.locator("#title").fill("Cedar renewal call");
+    await click("Review event");
+    await click("Create private event");
+    await visible("Provider response");
+    let state = await readState();
+    assert.equal(state.events.length, 1);
+    assert.equal(state.events[0].visibility, "private");
+    assert.deepEqual(state.events[0].attendees, []);
+    const eventId = state.events[0].id;
+    await page.getByRole("button", { name: "Use for event change", exact: true }).last().click();
+    await visible("Find a time");
+    await page.locator("#eventTitle").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#eventId").inputValue(), eventId);
+    await page.locator("#eventTitle").fill("Cedar renewal call moved");
+    await click("Review event update");
+    await click("Update private event");
+    await visible("Provider response");
+    state = await readState();
+    assert.equal(state.events[0].summary, "Cedar renewal call moved");
+    await page.getByRole("button", { name: "Use for event change", exact: true }).last().click();
+    await click("Review event cancel");
+    await click("Cancel private event");
+    await visible("Provider response");
+    state = await readState();
+    assert.equal(state.events.length, 0);
   });
 
   await step("provider token expiry, quota errors and no results surface clearly and recover", async () => {

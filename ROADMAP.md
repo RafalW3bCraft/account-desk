@@ -17,11 +17,6 @@ The public project handoff uses current public GitHub data. The private workspac
 
 Follow the ECC planning and verification workflow. Identify a real user outcome, review the live evidence, prioritize the smallest safe change, inspect the diff, build and check syntax, then verify the published revision. Use authorized real work for acceptance. No simulated external results qualify. Record unresolved dependencies instead of claiming success from a build.
 
-## Submission
-
-Use current evidence only. Recheck the organizer’s eligibility, track, timing, team and submission requirements. Prepare a public handoff walkthrough that excludes private credentials and workspace data. Confirm that judges can reach the public source and project activity. Once ready, complete three more reviews of the same release for source and build, real workflows and safety, then materials and portal access. Submit once and retain the organizer’s receipt.
-
-
 ## Current build verification
 
 - `npm test`: 138+ unit, integration, migration and compiled Worker tests.

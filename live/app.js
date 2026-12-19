@@ -128,7 +128,7 @@ function focusSetup() {
 }
 function navigate() {
   epoch++;
-  const route = location.hash.slice(1).split("/")[0];
+  const route = location.hash.slice(1).split(/[?/]/)[0];
   page = Object.hasOwn(pages, route) ? route : "assistant";
   for (const k of Object.keys(pages)) $(k).hidden = k !== page;
   for (const a of document.querySelectorAll("nav a")) {
@@ -1660,6 +1660,7 @@ $("approve").onclick = () =>
         out,
         p.kind === "video" ? "Runway job submitted" : "Provider response",
       );
+      if (["draftDelete", "draftSend"].includes(p.kind)) clearDraftContext();
       if (status) render(status);
       else notice("Refresh receipts to reload activity.");
     };
@@ -1870,6 +1871,8 @@ function render(out, append = false) {
         $("eventId").value = row.receipt;
         $("eventTitle").value = "";
         $("eventStart").value = $("start").value;
+        const changeDetails = $("eventId").closest("details");
+        if (changeDetails) changeDetails.open = true;
         location.hash = "#calendar";
         $("eventTitle").focus();
       };

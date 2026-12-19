@@ -110,5 +110,36 @@ globalThis.fetch = async (value, options = {}) => {
   }
   if (url.href.startsWith("https://www.googleapis.com/calendar/v3/users/me/calendarList/primary?")) return ok({ primary: true, accessRole: "owner", id: account });
   if (url.href === "https://www.googleapis.com/calendar/v3/freeBusy") return ok({ calendars: { [account]: { busy: state.busy ? [{ start: JSON.parse(options.body).timeMin, end: JSON.parse(options.body).timeMax }] : [] } } });
+  const eventBase = "https://www.googleapis.com/calendar/v3/calendars/";
+  if (url.href.startsWith(eventBase)) {
+    const match = /^https:\/\/www\.googleapis\.com\/calendar\/v3\/calendars\/[^/]+\/events(?:\/([^?]+))?/.exec(url.href);
+    if (match) {
+      const events = Array.isArray(state.events) ? state.events : [];
+      const id = match[1] ? decodeURIComponent(match[1]) : "";
+      if (method === "POST" && !id) {
+        const body = JSON.parse(options.body);
+        const event = { id: "evt_" + (events.length + 1), summary: body.summary, start: body.start, end: body.end, visibility: body.visibility || "private", attendees: body.attendees || [] };
+        state.events = [...events, event];
+        writeState(state);
+        return ok(event);
+      }
+      const index = events.findIndex((event) => event.id === id);
+      if (index < 0) return new Response("missing", { status: 404 });
+      if (method === "GET") return ok(events[index]);
+      if (method === "PATCH") {
+        const body = JSON.parse(options.body);
+        events[index] = { ...events[index], summary: body.summary, start: body.start, end: body.end };
+        state.events = events;
+        writeState(state);
+        return ok(events[index]);
+      }
+      if (method === "DELETE") {
+        events.splice(index, 1);
+        state.events = events;
+        writeState(state);
+        return noContent();
+      }
+    }
+  }
   throw Error("Browser fixture refused unexpected provider destination: " + method + " " + url.origin + url.pathname);
 };

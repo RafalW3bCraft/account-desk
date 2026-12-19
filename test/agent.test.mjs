@@ -47,6 +47,10 @@ test("deterministic planner bounds steps, asks for missing details and never inv
   assert.equal(github.steps[0].tool, "github.handoff");
   const cal = planGoal("Find a free time next week", { start: nextMonday(), zone: "America/New_York" });
   assert.equal(cal.intent, "calendar_availability");
+  const gmail = planGoal("Search Gmail for Cedar renewal");
+  assert.equal(gmail.intent, "inbox_search");
+  assert.equal(gmail.steps[0].tool, "gmail.search");
+  assert.equal(gmail.steps[0].input.query, "Cedar renewal");
   const code = planGoal("Run python code");
   assert.equal(code.question.field, "code");
   const unsupported = planGoal("Write a marketing strategy");
